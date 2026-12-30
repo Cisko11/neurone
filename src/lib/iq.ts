@@ -88,8 +88,8 @@ export function compareIq(iq: number): IqComparison {
 }
 
 export function scoreTone(percent: number): { color: string; bar: string; label: string } {
-  if (percent >= 90) return { color: "text-teal", bar: "bg-teal", label: "Excellent" };
-  if (percent >= 70) return { color: "text-gold-dark", bar: "bg-gold", label: "Solide" };
-  if (percent >= 50) return { color: "text-ink", bar: "bg-ink", label: "À renforcer" };
-  return { color: "text-accent", bar: "bg-accent", label: "À retravailler" };
+  if (percent >= 90) return { color: "text-teal", bar: "border-teal", label: "Excellent" };
+  if (percent >= 70) return { color: "text-gold-dark", bar: "border-gold", label: "Solide" };
+  if (percent >= 50) return { color: "text-ink", bar: "border-ink", label: "À renforcer" };
+  return { color: "text-accent", bar: "border-accent", label: "À retravailler" };
 }
