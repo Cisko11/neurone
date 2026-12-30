@@ -9,6 +9,7 @@
     "lint": "eslint",
     "seed": "node scripts/seed.mjs",
     "seed-themes": "node scripts/seed-themes.mjs",
+    "seed-qi": "node scripts/seed-qi.mjs",
     "create-admin": "node scripts/create-admin.mjs"
   },
   "dependencies": {

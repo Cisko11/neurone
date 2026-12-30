@@ -15,6 +15,7 @@ export default async function ReasoningPage() {
     .from("reasoning_tests")
     .select("id, title, description, difficulty, duration_seconds, image_url, sort_order, is_active")
     .eq("is_active", true)
+    .neq("score_mode", "iq")
     .order("sort_order")
     .order("created_at");
   const list = (tests ?? []) as ReasoningTest[];

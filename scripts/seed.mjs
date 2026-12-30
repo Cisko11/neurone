@@ -6,6 +6,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { THEMES } from "./themes-data.mjs";
+import { QI_TEST } from "./qi-data.mjs";
 
 function loadEnv() {
   for (const file of [".env.local", ".env"]) {
@@ -162,6 +163,7 @@ const TESTS = [
       { prompt: "La moyenne de quatre nombres est 15. On ajoute un cinquième nombre, 20. Quelle est la nouvelle moyenne ?", options: ["16", "17,5", "15,5", "18"], correct: 0, explanation: "Total initial = 4 × 15 = 60. Nouveau total = 80 pour 5 nombres, soit 80 ÷ 5 = 16." },
     ],
   },
+  QI_TEST,
 ];
 
 async function main() {
@@ -237,7 +239,7 @@ async function main() {
   let exCount = 0;
   for (const t of TESTS) {
     const test = await must(
-      supabase.from("reasoning_tests").insert({ title: t.title, description: t.description, difficulty: t.difficulty, duration_seconds: t.duration, sort_order: t.sort, is_active: true }).select("id").single(),
+      supabase.from("reasoning_tests").insert({ title: t.title, description: t.description, difficulty: t.difficulty, duration_seconds: t.duration, sort_order: t.sort, score_mode: t.score_mode ?? "index", is_active: true }).select("id").single(),
       "insert test",
     );
     for (let i = 0; i < t.exercises.length; i++) {

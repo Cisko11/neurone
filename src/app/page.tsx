@@ -14,7 +14,7 @@ export default async function HomePage() {
       .select("id, name, description, difficulty, question_count, required_level_id, pass_score, points_reward")
       .eq("is_active", true)
       .order("sort_order"),
-    supabase.from("reasoning_tests").select("id, title, duration_seconds, difficulty").eq("is_active", true).order("sort_order").limit(2),
+    supabase.from("reasoning_tests").select("id, title, duration_seconds, difficulty").eq("is_active", true).neq("score_mode", "iq").order("sort_order").limit(2),
     supabase
       .from("daily_challenges")
       .select("id, title, description, question_count, points_reward")
@@ -106,7 +106,7 @@ export default async function HomePage() {
         <h2 className="mt-3 max-w-2xl font-display text-3xl leading-tight sm:text-4xl">{content["home.modes_title"]}</h2>
         <p className="mt-3 max-w-xl text-ink-soft">{content["home.modes_subtitle"]}</p>
 
-        <div className="mt-10 grid gap-6 md:grid-cols-2">
+        <div className="mt-10 grid gap-6 md:grid-cols-3">
           <Link
             href="/culture"
             className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-ink bg-surface p-7 transition-colors hover:bg-ink hover:text-paper focus-ring"
@@ -142,17 +142,39 @@ export default async function HomePage() {
               <span className="font-mono text-xs opacity-80">indice de performance</span>
             </div>
           </Link>
+
+          <Link
+            href="/qi"
+            className="group relative flex flex-col justify-between overflow-hidden rounded-xl border border-ink bg-ink p-7 text-paper transition-colors hover:bg-teal focus-ring"
+          >
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="label-mono opacity-70">Mode 04</span>
+                <ArrowUpRight className="h-5 w-5 transition-transform group-hover:translate-x-1 group-hover:-translate-y-1" />
+              </div>
+              <h3 className="mt-8 font-display text-3xl leading-tight">
+                Test de <span className="text-teal group-hover:text-paper">QI</span>
+              </h3>
+              <p className="mt-3 max-w-md text-sm opacity-80">
+                Quinze questions chronométrées pour estimer ton QI et découvrir quelle grande figure il évoque.
+              </p>
+            </div>
+            <div className="mt-10 flex items-center gap-4 border-t border-paper/20 pt-5 text-sm">
+              <span className="font-mono text-xs">70 → 215</span>
+              <span className="font-mono text-xs opacity-70">Einstein au sommet</span>
+            </div>
+          </Link>
         </div>
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-5 rounded-xl border border-line bg-surface px-6 py-5">
           <div className="min-w-0">
             <p className="label-mono text-ink-soft">Mode 03 · Quiz de niche</p>
             <p className="mt-1 font-display text-xl leading-snug">
-              Football, animaux, histoire, géographie, chimie…
+              Football, animaux, Afrique, Sénégal, histoire, géographie…
             </p>
             {(cats ?? []).length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {(cats ?? []).slice(0, 10).map((c) => (
+                {(cats ?? []).slice(0, 12).map((c) => (
                   <span
                     key={c.id}
                     className="inline-flex items-center gap-1 rounded-full border border-line bg-paper/60 px-2.5 py-0.5 text-xs text-ink-soft"

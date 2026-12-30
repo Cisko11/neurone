@@ -19,7 +19,7 @@ export default async function ProfilePage() {
     supabase.from("level_progress").select("level_id, passed, best_score_percent, attempts").eq("user_id", session.userId),
     supabase
       .from("game_attempts")
-      .select("id, kind, level_id, challenge_id, score_points, score_percent, correct_count, total_count, created_at")
+      .select("id, kind, level_id, category_id, challenge_id, score_points, score_percent, correct_count, total_count, created_at")
       .eq("user_id", session.userId)
       .order("created_at", { ascending: false })
       .limit(10),
@@ -38,13 +38,13 @@ export default async function ProfilePage() {
   const passed = (progress ?? []).filter((p) => p.passed);
   const tests = (testAttempts ?? []) as { id: string; test_id: string | null; score_points: number; max_points: number; performance_index: number; correct_count: number; total_count: number; created_at: string }[];
   const bestIndex = tests.reduce((m, t) => Math.max(m, Number(t.performance_index)), 0);
-  const games = (attempts ?? []) as { id: string; kind: string; level_id: string | null; challenge_id: string | null; score_points: number; score_percent: number; correct_count: number; total_count: number; created_at: string }[];
+  const games = (attempts ?? []) as { id: string; kind: string; level_id: string | null; category_id: string | null; challenge_id: string | null; score_points: number; score_percent: number; correct_count: number; total_count: number; created_at: string }[];
 
   const history = [
     ...games.map((g) => ({
       key: "g-" + g.id,
-      href: `/resultats/${g.kind === "daily" ? "defi" : "niveau"}/${g.id}`,
-      title: g.kind === "daily" ? "Défi du jour" : levelNames.get(g.level_id ?? "") ?? "Niveau",
+      href: `/resultats/${g.kind === "daily" ? "defi" : g.kind === "category" ? "theme" : "niveau"}/${g.id}`,
+      title: g.kind === "daily" ? "Défi du jour" : g.kind === "category" ? "Quiz par thème" : levelNames.get(g.level_id ?? "") ?? "Niveau",
       score: `${g.score_percent}%`,
       detail: `${g.correct_count}/${g.total_count} · +${g.score_points} pts`,
       date: g.created_at,

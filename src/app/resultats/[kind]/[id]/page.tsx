@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getContent, getSessionProfile, gradeLabel } from "@/lib/data";
 import { Badge, ButtonLink, SectionLabel, formatDuration } from "@/components/ui";
 import type { AttemptDetail } from "@/lib/types";
+import { IQ_FIGURES, compareIq, computeIq, iqBand, iqPosition, scoreTone } from "@/lib/iq";
 
 export const metadata = { title: "Résultats" };
 
@@ -71,53 +72,136 @@ export default async function ResultsPage({ params }: PageProps<"/resultats/[kin
     for (const o of options ?? []) optionLabels.set(o.id, o.label);
   }
 
+  let testScoreMode: string | null = null;
+  if (isTest && attempt.test_id) {
+    const { data: testInfo } = await supabase
+      .from("reasoning_tests")
+      .select("score_mode")
+      .eq("id", attempt.test_id)
+      .maybeSingle();
+    testScoreMode = testInfo?.score_mode ?? null;
+  }
+  const isIq = isTest && testScoreMode === "iq";
+
   const percent = isTest
     ? Number(attempt.performance_index ?? 0)
     : Number(attempt.score_percent ?? 0);
-  const passed = isTest ? percent >= 50 : percent >= 70;
+  const passed = isIq ? true : isTest ? percent >= 50 : percent >= 70;
   const grade = gradeLabel(percent, content);
+  const tone = scoreTone(percent);
+  const iq = isIq ? computeIq(percent) : 0;
+  const band = isIq ? iqBand(iq) : null;
+  const cmp = isIq ? compareIq(iq) : null;
 
-  const retryHref = isTest
-    ? `/tests/${attempt.test_id}`
-    : kind === "defi"
-      ? "/defi/jouer"
-      : kind === "theme"
-        ? `/themes/${attempt.category_id}`
-        : `/jouer/${attempt.level_id}`;
+  const retryHref = isIq
+    ? "/qi/jouer"
+    : isTest
+      ? `/tests/${attempt.test_id}`
+      : kind === "defi"
+        ? "/defi/jouer"
+        : kind === "theme"
+          ? `/themes/${attempt.category_id}`
+          : `/jouer/${attempt.level_id}`;
+  const listHref = isIq ? "/qi" : isTest ? "/raisonnement" : kind === "theme" ? "/themes" : "/culture";
+  const listLabel = isIq ? "Comprendre le test" : isTest ? "Tous les tests" : kind === "theme" ? "Tous les thèmes" : "Tous les niveaux";
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 sm:py-16">
-      <SectionLabel index="Résultats">{KIND_LABEL[kind] ?? "Partie"}</SectionLabel>
+      <SectionLabel index="Résultats">{isIq ? "Test de QI" : KIND_LABEL[kind] ?? "Partie"}</SectionLabel>
 
-      <div className="mt-4 grid gap-8 rounded-2xl border border-ink bg-surface p-7 sm:p-10 md:grid-cols-[1fr_auto] md:items-center">
-        <div>
-          <p className="label-mono text-ink-soft">{isTest ? "Indice de performance" : "Score"}</p>
-          <p className="mt-2 font-display text-6xl leading-none sm:text-7xl">
-            {isTest ? percent.toFixed(0) : percent}
-            <span className="text-2xl text-ink-soft">/100</span>
-          </p>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            <Badge tone={passed ? "teal" : "accent"}>{passed ? "Objectif atteint" : "Objectif manqué"}</Badge>
-            <span className="text-sm text-ink-soft">
-              {grade} · {attempt.correct_count}/{attempt.total_count} bonnes réponses
-            </span>
+      {isIq && band && cmp ? (
+        <div className="mt-4 rounded-2xl border border-ink bg-surface p-7 sm:p-10">
+          <div className="grid gap-8 md:grid-cols-[auto_1fr] md:items-center">
+            <div className="rounded-xl border border-line bg-paper/60 px-8 py-6 text-center">
+              <p className="label-mono text-ink-soft">Ton QI estimé</p>
+              <p className={`mt-2 font-display text-7xl leading-none ${band.color}`}>{iq}</p>
+              <div className="mt-4 flex justify-center">
+                <Badge tone={band.tone}>{band.label}</Badge>
+              </div>
+            </div>
+            <div>
+              <p className="label-mono text-ink-soft">Comparaison</p>
+              <p className={`mt-2 font-display text-2xl leading-snug ${band.color}`}>{cmp.message}</p>
+              {cmp.figure && (
+                <div className="mt-4 flex items-center gap-3 rounded-lg border border-line bg-paper/50 px-4 py-3">
+                  <span className="text-2xl" aria-hidden="true">
+                    {cmp.figure.emoji}
+                  </span>
+                  <span>
+                    <span className="font-semibold">{cmp.figure.name}</span>
+                    <span className="text-sm text-ink-soft"> — {cmp.figure.role} · QI {cmp.figure.iq}</span>
+                  </span>
+                </div>
+              )}
+              <p className="mt-4 text-sm text-ink-soft">
+                {attempt.correct_count}/{attempt.total_count} bonnes réponses · +{attempt.score_points} points gagnés ·
+                temps {formatDuration(attempt.duration_seconds)}
+              </p>
+            </div>
           </div>
-          <p className="mt-4 text-sm text-ink-soft">
-            +{attempt.score_points} points gagnés · temps {formatDuration(attempt.duration_seconds)}
+
+          <div className="mt-8" aria-hidden="true">
+            <div className="relative h-4 rounded-full bg-line">
+              <div
+                className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-accent via-gold to-teal"
+                style={{ width: `${iqPosition(iq)}%` }}
+              />
+              <div
+                className="absolute top-1/2 h-6 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-paper bg-ink"
+                style={{ left: `${iqPosition(iq)}%` }}
+              />
+            </div>
+            <div className="relative mt-2 h-4 font-mono text-[10px] text-ink-soft">
+              <span className="absolute left-0">70</span>
+              {IQ_FIGURES.filter((f) => [120, 150, 185, 215].includes(f.iq)).map((f) => (
+                <span key={f.iq} className="absolute -translate-x-1/2" style={{ left: `${iqPosition(f.iq)}%` }}>
+                  {f.iq}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-6 flex flex-wrap gap-3 border-t border-line pt-6">
+            <ButtonLink href={retryHref}>
+              <RotateCcw className="h-4 w-4" /> Refaire le test
+            </ButtonLink>
+            <ButtonLink href={listHref} variant="secondary">
+              {listLabel}
+            </ButtonLink>
+          </div>
+          <p className="mt-4 text-xs text-ink-soft">
+            Estimation ludique, pas un diagnostic psychologique. La moyenne mondiale est de 100.
           </p>
         </div>
-        <div className="flex flex-col gap-3 md:min-w-52">
-          <ButtonLink href={retryHref}>
-            <RotateCcw className="h-4 w-4" /> Rejouer
-          </ButtonLink>
-          <ButtonLink
-            href={kind === "test" ? "/raisonnement" : kind === "theme" ? "/themes" : "/culture"}
-            variant="secondary"
-          >
-            {kind === "test" ? "Tous les tests" : kind === "theme" ? "Tous les thèmes" : "Tous les niveaux"}
-          </ButtonLink>
+      ) : (
+        <div className={`mt-4 grid gap-8 rounded-2xl border border-ink border-l-8 bg-surface p-7 sm:p-10 md:grid-cols-[1fr_auto] md:items-center ${tone.bar}`}>
+          <div>
+            <p className="label-mono text-ink-soft">{isTest ? "Indice de performance" : "Score"}</p>
+            <p className={`mt-2 font-display text-6xl leading-none sm:text-7xl ${tone.color}`}>
+              {isTest ? percent.toFixed(0) : percent}
+              <span className="text-2xl text-ink-soft">/100</span>
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Badge tone={passed ? "teal" : "accent"}>{passed ? "Objectif atteint" : "Objectif manqué"}</Badge>
+              <span className={`text-sm font-semibold ${tone.color}`}>{tone.label}</span>
+              <span className="text-sm text-ink-soft">
+                {grade} · {attempt.correct_count}/{attempt.total_count} bonnes réponses
+              </span>
+            </div>
+            <p className="mt-4 text-sm text-ink-soft">
+              +{attempt.score_points} points gagnés · temps {formatDuration(attempt.duration_seconds)}
+            </p>
+          </div>
+          <div className="flex flex-col gap-3 md:min-w-52">
+            <ButtonLink href={retryHref}>
+              <RotateCcw className="h-4 w-4" /> Rejouer
+            </ButtonLink>
+            <ButtonLink href={listHref} variant="secondary">
+              {listLabel}
+            </ButtonLink>
+          </div>
         </div>
-      </div>
+      )}
 
       {kind === "niveau" && attempt.level_id && (
         <p className="mt-4 text-sm text-ink-soft">

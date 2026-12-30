@@ -2,14 +2,7 @@ import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { getSessionProfile } from "@/lib/data";
 import { LogoutButton } from "@/components/buttons";
-
-const LINKS = [
-  { href: "/culture", label: "Culture générale" },
-  { href: "/themes", label: "Thèmes" },
-  { href: "/raisonnement", label: "Raisonnement" },
-  { href: "/defi", label: "Défi du jour" },
-  { href: "/classement", label: "Classement" },
-];
+import { DesktopNav, MobileNav } from "@/components/nav";
 
 export async function SiteHeader() {
   const session = await getSessionProfile();
@@ -21,17 +14,7 @@ export async function SiteHeader() {
           <Logo />
         </Link>
 
-        <nav className="hidden items-center gap-7 md:flex" aria-label="Navigation principale">
-          {LINKS.map((l) => (
-            <Link
-              key={l.href}
-              href={l.href}
-              className="text-sm font-medium text-ink-soft transition-colors hover:text-ink focus-ring rounded-sm"
-            >
-              {l.label}
-            </Link>
-          ))}
-        </nav>
+        <DesktopNav />
 
         <div className="flex items-center gap-3">
           {session ? (
@@ -66,28 +49,12 @@ export async function SiteHeader() {
               </Link>
             </>
           )}
-          <details className="relative md:hidden">
-            <summary className="list-none cursor-pointer rounded-md border border-line px-2.5 py-1.5 text-sm" aria-label="Ouvrir le menu">
-              ☰
-            </summary>
-            <div className="absolute right-0 mt-2 w-56 rounded-lg border border-line bg-surface p-2 shadow-lg">
-              {LINKS.map((l) => (
-                <Link key={l.href} href={l.href} className="block rounded-md px-3 py-2 text-sm hover:bg-paper">
-                  {l.label}
-                </Link>
-              ))}
-              {session && (
-                <Link href="/profil" className="block rounded-md px-3 py-2 text-sm hover:bg-paper">
-                  Mon profil ({session.profile?.total_points ?? 0} pts)
-                </Link>
-              )}
-              {session?.profile?.role === "admin" && (
-                <Link href="/admin" className="block rounded-md px-3 py-2 text-sm font-semibold hover:bg-paper">
-                  Administration
-                </Link>
-              )}
-            </div>
-          </details>
+          <MobileNav
+            signedIn={Boolean(session)}
+            isAdmin={session?.profile?.role === "admin"}
+            username={session?.profile?.username ?? null}
+            points={session?.profile?.total_points ?? 0}
+          />
         </div>
       </div>
     </header>

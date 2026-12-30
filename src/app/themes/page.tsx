@@ -31,8 +31,8 @@ export default async function ThemesPage() {
       <SectionLabel index="Mode 03">Quiz de niche</SectionLabel>
       <h1 className="mt-3 font-display text-4xl leading-tight sm:text-5xl">Choisissez votre thème</h1>
       <p className="mt-4 max-w-2xl text-ink-soft">
-        Football, animaux, histoire, géographie, chimie, cinéma… Dix questions par manche, 20 secondes
-        chacune. Chaque bonne réponse rapporte des points.
+        Football, animaux, Afrique, Sénégal, histoire, géographie, chimie… Dix questions par manche,
+        20 secondes chacune. Chaque bonne réponse rapporte des points.
       </p>
 
       {list.length === 0 ? (

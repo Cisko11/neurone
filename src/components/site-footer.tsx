@@ -15,7 +15,10 @@ export async function SiteFooter() {
         </div>
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-soft">
           <Link href="/culture" className="hover:text-ink">Culture générale</Link>
+          <Link href="/themes" className="hover:text-ink">Thèmes</Link>
           <Link href="/raisonnement" className="hover:text-ink">Raisonnement</Link>
+          <Link href="/qi" className="hover:text-ink">Test de QI</Link>
+          <Link href="/defi" className="hover:text-ink">Défi du jour</Link>
           <Link href="/classement" className="hover:text-ink">Classement</Link>
           <Link href="/profil" className="hover:text-ink">Profil</Link>
         </div>
