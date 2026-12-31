@@ -10,6 +10,7 @@
     "seed": "node scripts/seed.mjs",
     "seed-themes": "node scripts/seed-themes.mjs",
     "seed-qi": "node scripts/seed-qi.mjs",
+    "seed-pack": "node scripts/seed-pack.mjs",
     "create-admin": "node scripts/create-admin.mjs"
   },
   "dependencies": {
