@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getContent } from "@/lib/data";
 import { Logo } from "@/components/logo";
+import { InstallButton } from "@/components/pwa";
 
 export async function SiteFooter() {
   const content = await getContent();
@@ -22,9 +23,10 @@ export async function SiteFooter() {
           <Link href="/classement" className="hover:text-ink">Classement</Link>
           <Link href="/profil" className="hover:text-ink">Profil</Link>
         </div>
+        <InstallButton />
       </div>
       <div className="border-t border-line">
-        <p className="mx-auto max-w-6xl px-4 py-4 font-mono text-[11px] uppercase tracking-widest text-ink-soft sm:px-6">
+        <p className="safe-bottom mx-auto max-w-6xl px-4 py-4 font-mono text-[11px] uppercase tracking-widest text-ink-soft sm:px-6">
           Neurone — {new Date().getFullYear()} — Pensée claire, culture large.
         </p>
       </div>

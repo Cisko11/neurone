@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import clsx from "clsx";
 import { Menu, X } from "lucide-react";
 import { NAV_LINKS, isNavActive } from "@/lib/nav";
+import { InstallButton } from "@/components/pwa";
 
 export function DesktopNav() {
   const pathname = usePathname();
@@ -129,6 +130,9 @@ export function MobileNav({
                 </Link>
               </div>
             )}
+            <div className="mt-2 border-t border-line px-1 pt-3 pb-1">
+              <InstallButton variant="menu" />
+            </div>
           </nav>
         </>
       )}
