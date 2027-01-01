@@ -1,29 +1,22 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { getContent, getSessionProfile } from "@/lib/data";
 import { ButtonLink, Difficulty, SectionLabel } from "@/components/ui";
 import { ArrowUpRight, Trophy, Zap } from "lucide-react";
 
 export default async function HomePage() {
-  const supabase = await createClient();
+  const sql = getSql();
   const [content, session] = await Promise.all([getContent(), getSessionProfile()]);
+  const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
 
-  const [{ data: levels }, { data: tests }, { data: daily }, { data: top }, { data: cats }] = await Promise.all([
-    supabase
-      .from("levels")
-      .select("id, name, description, difficulty, question_count, required_level_id, pass_score, points_reward")
-      .eq("is_active", true)
-      .order("sort_order"),
-    supabase.from("reasoning_tests").select("id, title, duration_seconds, difficulty").eq("is_active", true).neq("score_mode", "iq").order("sort_order").limit(2),
-    supabase
-      .from("daily_challenges")
-      .select("id, title, description, question_count, points_reward")
-      .eq("is_active", true)
-      .eq("day", new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" }))
-      .maybeSingle(),
-    supabase.from("leaderboard").select("user_id, username, display_name, total_points, levels_completed, reasoning_best").order("total_points", { ascending: false }).limit(5),
-    supabase.from("categories").select("id, name, icon").eq("is_active", true).order("sort_order"),
+  const [levels, tests, dailyRows, top, cats] = await Promise.all([
+    sql`select id, name, description, difficulty, question_count, required_level_id, pass_score, points_reward from public.levels where is_active order by sort_order`,
+    sql`select id, title, duration_seconds, difficulty from public.reasoning_tests where is_active and score_mode <> 'iq' order by sort_order limit 2`,
+    sql`select id, title, description, question_count, points_reward from public.daily_challenges where is_active and day = ${today}::date limit 1`,
+    sql`select user_id, username, display_name, total_points, levels_completed, reasoning_best from public.leaderboard order by total_points desc limit 5`,
+    sql`select id, name, icon from public.categories where is_active order by sort_order`,
   ]);
+  const daily = dailyRows[0] ?? null;
 
   const firstLevel = levels?.[0];
 

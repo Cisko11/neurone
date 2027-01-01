@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
+import { getSession } from "@/lib/auth";
 
 const USERNAME_RE = /^[a-zA-Z0-9_]{3,24}$/;
 
@@ -12,20 +13,18 @@ export async function updateProfile(_prev: { error?: string; success?: string } 
     return { error: "Le pseudo doit contenir 3 à 24 caractères (lettres, chiffres, _)." };
   if (displayName.length > 40) return { error: "Le nom affiché est limité à 40 caractères." };
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { error: "Session expirée. Reconnectez-vous." };
+  const session = await getSession();
+  if (!session) return { error: "Session expirée. Reconnectez-vous." };
 
-  const { error } = await supabase
-    .from("profiles")
-    .update({ username, display_name: displayName || username })
-    .eq("id", user.id);
-
-  if (error) {
-    if (error.code === "23505") return { error: "Ce pseudo est déjà pris." };
-    return { error: "Mise à jour impossible : " + error.message };
+  const sql = getSql();
+  try {
+    await sql`
+      update public.profiles
+      set username = ${username}, display_name = ${displayName || username}, updated_at = now()
+      where id = ${session.userId}::uuid`;
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") return { error: "Ce pseudo est déjà pris." };
+    return { error: "Mise à jour impossible. Réessayez." };
   }
   revalidatePath("/profil");
   revalidatePath("/", "layout");

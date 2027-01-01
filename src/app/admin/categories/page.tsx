@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { CategoryForm } from "@/components/admin/forms";
 import { ConfirmButton } from "@/components/buttons";
 import { deleteCategory } from "@/lib/actions/admin";
@@ -8,13 +8,11 @@ import type { Category } from "@/lib/types";
 export const metadata = { title: "Catégories" };
 
 export default async function AdminCategoriesPage() {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("categories")
-    .select("id, slug, name, description, icon, image_url, color, sort_order, is_active")
-    .order("sort_order")
-    .order("name");
-  const categories = (data ?? []) as Category[];
+  const sql = getSql();
+  const rows = await sql`
+    select id, slug, name, description, icon, image_url, color, sort_order, is_active
+    from public.categories order by sort_order, name`;
+  const categories = rows as unknown as Category[];
 
   return (
     <div>

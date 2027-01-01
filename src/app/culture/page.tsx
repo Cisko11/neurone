@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Lock, Check, Play } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { getContent, getSessionProfile } from "@/lib/data";
 import { Badge, ButtonLink, Difficulty, EmptyState, SectionLabel } from "@/components/ui";
 import type { Level } from "@/lib/types";
@@ -8,24 +8,25 @@ import type { Level } from "@/lib/types";
 export const metadata = { title: "Culture générale" };
 
 export default async function CulturePage() {
-  const supabase = await createClient();
+  const sql = getSql();
   const [content, session] = await Promise.all([getContent(), getSessionProfile()]);
-  const { data: levels } = await supabase
-    .from("levels")
-    .select("id, name, description, difficulty, question_count, pass_score, points_reward, reward_label, required_level_id, sort_order, is_active")
-    .eq("is_active", true)
-    .order("sort_order")
-    .order("created_at");
+  const levels = await sql`
+    select id, name, description, difficulty, question_count, pass_score, points_reward, reward_label, required_level_id, sort_order, is_active
+    from public.levels where is_active order by sort_order, created_at`;
 
-  const list = (levels ?? []) as Level[];
+  const list = levels as unknown as Level[];
 
   const progressMap = new Map<string, { best_score_percent: number; attempts: number; passed: boolean }>();
   if (session) {
-    const { data: progress } = await supabase
-      .from("level_progress")
-      .select("level_id, best_score_percent, attempts, passed")
-      .eq("user_id", session.userId);
-    for (const p of progress ?? []) progressMap.set(p.level_id, p);
+    const progress = await sql`
+      select level_id, best_score_percent, attempts, passed from public.level_progress
+      where user_id = ${session.userId}::uuid`;
+    for (const p of progress)
+      progressMap.set(p.level_id as string, {
+        best_score_percent: p.best_score_percent as number,
+        attempts: p.attempts as number,
+        passed: p.passed as boolean,
+      });
   }
 
   const isUnlocked = (lvl: Level) => !lvl.required_level_id || progressMap.get(lvl.required_level_id)?.passed === true;

@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { Form } from "@/components/form";
 import { saveContent, saveScoring } from "@/lib/actions/admin";
 import { Field, Input, Textarea } from "@/components/ui";
@@ -14,13 +14,13 @@ const GROUPS: { prefix: string; title: string }[] = [
 ];
 
 export default async function AdminContentPage() {
-  const supabase = await createClient();
-  const [{ data: contentRows }, { data: scoringRow }] = await Promise.all([
-    supabase.from("site_content").select("key, value, label").order("key"),
-    supabase.from("game_settings").select("value").eq("key", "scoring").maybeSingle(),
+  const sql = getSql();
+  const [contentRows, scoringRows] = await Promise.all([
+    sql`select key, value, label from public.site_content order by key`,
+    sql`select value from public.game_settings where key = 'scoring' limit 1`,
   ]);
-  const rows = (contentRows ?? []) as { key: string; value: string; label: string | null }[];
-  const ppc = Number((scoringRow?.value as { points_per_correct?: number } | null)?.points_per_correct ?? 10);
+  const rows = contentRows as unknown as { key: string; value: string; label: string | null }[];
+  const ppc = Number((scoringRows[0]?.value as { points_per_correct?: number } | undefined)?.points_per_correct ?? 10);
 
   const grouped = GROUPS.map((g) => ({ ...g, items: rows.filter((r) => r.key.startsWith(g.prefix)) }));
   const known = new Set(rows.filter((r) => GROUPS.some((g) => r.key.startsWith(g.prefix))).map((r) => r.key));
@@ -32,7 +32,7 @@ export default async function AdminContentPage() {
       <h1 className="mt-2 font-display text-4xl leading-tight">Textes &amp; paramètres</h1>
       <p className="mt-2 max-w-2xl text-sm text-ink-soft">
         Modifiez les textes éditoriaux affichés dans l&apos;application et le barème des points. Ces valeurs sont stockées dans
-        Supabase et lues à chaque affichage.
+        la base et lues à chaque affichage.
       </p>
 
       <section className="mt-8 rounded-xl border border-ink bg-surface p-6">

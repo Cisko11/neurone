@@ -2,19 +2,14 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
+import { getSession } from "@/lib/auth";
 
-type Supabase = Awaited<ReturnType<typeof createClient>>;
-
-async function requireAdmin(): Promise<{ supabase: Supabase; userId: string }> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) throw new Error("Non authentifié.");
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
-  if (profile?.role !== "admin") throw new Error("Accès réservé aux administrateurs.");
-  return { supabase, userId: user.id };
+async function requireAdmin(): Promise<{ userId: string }> {
+  const session = await getSession();
+  if (!session) throw new Error("Non authentifié.");
+  if (session.profile.role !== "admin") throw new Error("Accès réservé aux administrateurs.");
+  return { userId: session.userId };
 }
 
 function text(fd: FormData, key: string): string {
@@ -35,6 +30,11 @@ function slugify(value: string): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60) || "element";
+}
+function errMessage(e: unknown): string {
+  const err = e as { code?: string; message?: string };
+  if (err.code === "23505") return "Cette valeur existe déjà.";
+  return err.message ?? "Erreur inconnue.";
 }
 
 type OptionInput = { label?: string; is_correct?: boolean };
@@ -59,38 +59,46 @@ function parseOptions(fd: FormData): { ok: true; options: { label: string; is_co
 
 // ---------- CATÉGORIES ----------
 export async function saveCategory(_prev: { error?: string; success?: string } | null, fd: FormData) {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
+  const sql = getSql();
   const id = text(fd, "id");
   const name = text(fd, "name");
   if (name.length < 2) return { error: "Le nom est obligatoire." };
   if (name.length > 60) return { error: "Le nom est limité à 60 caractères." };
 
-  const payload = {
-    name,
-    description: text(fd, "description") || null,
-    icon: text(fd, "icon") || null,
-    image_url: text(fd, "image_url") || null,
-    color: /^#[0-9a-fA-F]{6}$/.test(text(fd, "color")) ? text(fd, "color") : "#D9482B",
-    sort_order: int(fd, "sort_order"),
-    is_active: bool(fd, "is_active"),
-  };
+  const description = text(fd, "description") || null;
+  const icon = text(fd, "icon") || null;
+  const imageUrl = text(fd, "image_url") || null;
+  const color = /^#[0-9a-fA-F]{6}$/.test(text(fd, "color")) ? text(fd, "color") : "#D9482B";
+  const sortOrder = int(fd, "sort_order");
+  const isActive = bool(fd, "is_active");
 
-  if (id) {
-    const { error } = await supabase.from("categories").update(payload).eq("id", id);
-    if (error) return { error: "Enregistrement impossible : " + error.message };
-  } else {
-    const base = slugify(text(fd, "slug") || name);
-    let slug = base;
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const { error } = await supabase.from("categories").insert({ ...payload, slug });
-      if (!error) {
-        slug = "";
-        break;
+  try {
+    if (id) {
+      await sql`
+        update public.categories
+        set name = ${name}, description = ${description}, icon = ${icon}, image_url = ${imageUrl},
+            color = ${color}, sort_order = ${sortOrder}, is_active = ${isActive}
+        where id = ${id}::uuid`;
+    } else {
+      const base = slugify(text(fd, "slug") || name);
+      let slug = base;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          await sql`
+            insert into public.categories (slug, name, description, icon, image_url, color, sort_order, is_active)
+            values (${slug}, ${name}, ${description}, ${icon}, ${imageUrl}, ${color}, ${sortOrder}, ${isActive})`;
+          slug = "";
+          break;
+        } catch (e) {
+          if ((e as { code?: string }).code !== "23505") throw e;
+          slug = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+        }
       }
-      if (error.code !== "23505") return { error: "Création impossible : " + error.message };
-      slug = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+      if (slug) return { error: "Impossible de générer un identifiant unique pour cette catégorie." };
     }
-    if (slug) return { error: "Impossible de générer un identifiant unique pour cette catégorie." };
+  } catch (e) {
+    return { error: "Enregistrement impossible : " + errMessage(e) };
   }
   revalidatePath("/admin/categories");
   revalidatePath("/", "layout");
@@ -99,16 +107,17 @@ export async function saveCategory(_prev: { error?: string; success?: string } |
 }
 
 export async function deleteCategory(fd: FormData) {
-  const { supabase } = await requireAdmin();
-  const { error } = await supabase.from("categories").delete().eq("id", text(fd, "id"));
-  if (error) throw new Error(error.message);
+  await requireAdmin();
+  const sql = getSql();
+  await sql`delete from public.categories where id = ${text(fd, "id")}::uuid`;
   revalidatePath("/admin/categories");
   revalidatePath("/", "layout");
 }
 
 // ---------- NIVEAUX ----------
 export async function saveLevel(_prev: { error?: string; success?: string } | null, fd: FormData) {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
+  const sql = getSql();
   const id = text(fd, "id");
   const name = text(fd, "name");
   if (name.length < 2) return { error: "Le nom est obligatoire." };
@@ -117,8 +126,8 @@ export async function saveLevel(_prev: { error?: string; success?: string } | nu
   if (id && requiredId === id) return { error: "Un niveau ne peut pas dépendre de lui-même." };
 
   if (id && requiredId) {
-    const { data: all } = await supabase.from("levels").select("id, required_level_id");
-    const parent = new Map((all ?? []).map((l) => [l.id, l.required_level_id as string | null]));
+    const all = (await sql`select id, required_level_id from public.levels`) as { id: string; required_level_id: string | null }[];
+    const parent = new Map(all.map((l) => [l.id, l.required_level_id]));
     let cursor: string | null = requiredId;
     let hops = 0;
     while (cursor && hops < 50) {
@@ -128,23 +137,34 @@ export async function saveLevel(_prev: { error?: string; success?: string } | nu
     }
   }
 
-  const payload = {
-    name,
-    description: text(fd, "description") || null,
-    difficulty: Math.min(5, Math.max(1, int(fd, "difficulty", 1))),
-    question_count: Math.min(50, Math.max(1, int(fd, "question_count", 10))),
-    pass_score: Math.min(100, Math.max(0, int(fd, "pass_score", 70))),
-    points_reward: Math.max(0, int(fd, "points_reward", 50)),
-    reward_label: text(fd, "reward_label") || null,
-    required_level_id: requiredId,
-    sort_order: int(fd, "sort_order"),
-    is_active: bool(fd, "is_active"),
-  };
+  const description = text(fd, "description") || null;
+  const difficulty = Math.min(5, Math.max(1, int(fd, "difficulty", 1)));
+  const questionCount = Math.min(50, Math.max(1, int(fd, "question_count", 10)));
+  const passScore = Math.min(100, Math.max(0, int(fd, "pass_score", 70)));
+  const pointsReward = Math.max(0, int(fd, "points_reward", 50));
+  const rewardLabel = text(fd, "reward_label") || null;
+  const sortOrder = int(fd, "sort_order");
+  const isActive = bool(fd, "is_active");
 
-  const { error } = id
-    ? await supabase.from("levels").update(payload).eq("id", id)
-    : await supabase.from("levels").insert(payload);
-  if (error) return { error: "Enregistrement impossible : " + error.message };
+  try {
+    if (id) {
+      await sql`
+        update public.levels
+        set name = ${name}, description = ${description}, difficulty = ${difficulty},
+            question_count = ${questionCount}, pass_score = ${passScore}, points_reward = ${pointsReward},
+            reward_label = ${rewardLabel}, required_level_id = ${requiredId}::uuid,
+            sort_order = ${sortOrder}, is_active = ${isActive}
+        where id = ${id}::uuid`;
+    } else {
+      await sql`
+        insert into public.levels (name, description, difficulty, question_count, pass_score, points_reward,
+          reward_label, required_level_id, sort_order, is_active)
+        values (${name}, ${description}, ${difficulty}, ${questionCount}, ${passScore}, ${pointsReward},
+          ${rewardLabel}, ${requiredId}::uuid, ${sortOrder}, ${isActive})`;
+    }
+  } catch (e) {
+    return { error: "Enregistrement impossible : " + errMessage(e) };
+  }
 
   revalidatePath("/admin/niveaux");
   revalidatePath("/", "layout");
@@ -152,56 +172,57 @@ export async function saveLevel(_prev: { error?: string; success?: string } | nu
 }
 
 export async function deleteLevel(fd: FormData) {
-  const { supabase } = await requireAdmin();
-  const { error } = await supabase.from("levels").delete().eq("id", text(fd, "id"));
-  if (error) throw new Error(error.message);
+  await requireAdmin();
+  const sql = getSql();
+  await sql`delete from public.levels where id = ${text(fd, "id")}::uuid`;
   revalidatePath("/admin/niveaux");
   revalidatePath("/", "layout");
 }
 
 // ---------- QUESTIONS ----------
 export async function saveQuestion(_prev: { error?: string; success?: string } | null, fd: FormData) {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
+  const sql = getSql();
   const id = text(fd, "id");
-  const level_id = text(fd, "level_id");
+  const levelId = text(fd, "level_id");
   const prompt = text(fd, "prompt");
-  if (!level_id) return { error: "Choisissez un niveau." };
+  if (!levelId) return { error: "Choisissez un niveau." };
   if (prompt.length < 5) return { error: "L'intitulé de la question est trop court." };
 
   const parsed = parseOptions(fd);
   if (!parsed.ok) return { error: parsed.error };
 
-  const payload = {
-    level_id,
-    category_id: text(fd, "category_id") || null,
-    prompt,
-    explanation: text(fd, "explanation") || null,
-    image_url: text(fd, "image_url") || null,
-    difficulty: Math.min(5, Math.max(1, int(fd, "difficulty", 1))),
-    is_active: bool(fd, "is_active"),
-  };
+  const categoryId = text(fd, "category_id") || null;
+  const explanation = text(fd, "explanation") || null;
+  const imageUrl = text(fd, "image_url") || null;
+  const difficulty = Math.min(5, Math.max(1, int(fd, "difficulty", 1)));
+  const isActive = bool(fd, "is_active");
 
   let questionId = id;
-  if (id) {
-    const { error } = await supabase.from("questions").update(payload).eq("id", id);
-    if (error) return { error: "Enregistrement impossible : " + error.message };
-    const { error: delError } = await supabase.from("question_options").delete().eq("question_id", id);
-    if (delError) return { error: "Options non mises à jour : " + delError.message };
-  } else {
-    const { data, error } = await supabase.from("questions").insert(payload).select("id").single();
-    if (error || !data) return { error: "Création impossible : " + (error?.message ?? "") };
-    questionId = data.id;
+  try {
+    if (id) {
+      await sql`
+        update public.questions
+        set level_id = ${levelId}::uuid, category_id = ${categoryId}::uuid, prompt = ${prompt},
+            explanation = ${explanation}, image_url = ${imageUrl}, difficulty = ${difficulty}, is_active = ${isActive}
+        where id = ${id}::uuid`;
+      await sql`delete from public.question_options where question_id = ${id}::uuid`;
+    } else {
+      const rows = await sql`
+        insert into public.questions (level_id, category_id, prompt, explanation, image_url, difficulty, is_active)
+        values (${levelId}::uuid, ${categoryId}::uuid, ${prompt}, ${explanation}, ${imageUrl}, ${difficulty}, ${isActive})
+        returning id`;
+      questionId = rows[0].id as string;
+    }
+    for (let i = 0; i < parsed.options.length; i++) {
+      const o = parsed.options[i];
+      await sql`
+        insert into public.question_options (question_id, label, is_correct, sort_order)
+        values (${questionId}::uuid, ${o.label}, ${o.is_correct}, ${i})`;
+    }
+  } catch (e) {
+    return { error: "Enregistrement impossible : " + errMessage(e) };
   }
-
-  const { error: optError } = await supabase.from("question_options").insert(
-    parsed.options.map((o, i) => ({
-      question_id: questionId,
-      label: o.label,
-      is_correct: o.is_correct,
-      sort_order: i,
-    })),
-  );
-  if (optError) return { error: "Question enregistrée, mais options en échec : " + optError.message };
 
   revalidatePath("/admin/questions");
   revalidatePath("/", "layout");
@@ -209,140 +230,158 @@ export async function saveQuestion(_prev: { error?: string; success?: string } |
 }
 
 export async function deleteQuestion(fd: FormData) {
-  const { supabase } = await requireAdmin();
-  const { error } = await supabase.from("questions").delete().eq("id", text(fd, "id"));
-  if (error) throw new Error(error.message);
+  await requireAdmin();
+  const sql = getSql();
+  await sql`delete from public.questions where id = ${text(fd, "id")}::uuid`;
   revalidatePath("/admin/questions");
   revalidatePath("/", "layout");
 }
 
 export async function toggleQuestion(fd: FormData) {
-  const { supabase } = await requireAdmin();
-  const id = text(fd, "id");
-  const next = bool(fd, "next");
-  const { error } = await supabase.from("questions").update({ is_active: next }).eq("id", id);
-  if (error) throw new Error(error.message);
+  await requireAdmin();
+  const sql = getSql();
+  await sql`update public.questions set is_active = ${bool(fd, "next")} where id = ${text(fd, "id")}::uuid`;
   revalidatePath("/admin/questions");
   revalidatePath("/", "layout");
 }
 
 // ---------- TESTS DE RAISONNEMENT ----------
 export async function saveTest(_prev: { error?: string; success?: string } | null, fd: FormData) {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
+  const sql = getSql();
   const id = text(fd, "id");
   const title = text(fd, "title");
   if (title.length < 2) return { error: "Le titre est obligatoire." };
   const duration = int(fd, "duration_seconds", 300);
   if (duration < 60 || duration > 7200) return { error: "La durée doit être comprise entre 60 et 7200 secondes (1 à 120 minutes)." };
 
-  const payload = {
-    title,
-    description: text(fd, "description") || null,
-    difficulty: Math.min(5, Math.max(1, int(fd, "difficulty", 1))),
-    duration_seconds: duration,
-    image_url: text(fd, "image_url") || null,
-    sort_order: int(fd, "sort_order"),
-    is_active: bool(fd, "is_active"),
-  };
-  const { error } = id
-    ? await supabase.from("reasoning_tests").update(payload).eq("id", id)
-    : await supabase.from("reasoning_tests").insert(payload);
-  if (error) return { error: "Enregistrement impossible : " + error.message };
+  const description = text(fd, "description") || null;
+  const difficulty = Math.min(5, Math.max(1, int(fd, "difficulty", 1)));
+  const imageUrl = text(fd, "image_url") || null;
+  const sortOrder = int(fd, "sort_order");
+  const isActive = bool(fd, "is_active");
+
+  try {
+    if (id) {
+      await sql`
+        update public.reasoning_tests
+        set title = ${title}, description = ${description}, difficulty = ${difficulty},
+            duration_seconds = ${duration}, image_url = ${imageUrl}, sort_order = ${sortOrder}, is_active = ${isActive}
+        where id = ${id}::uuid`;
+    } else {
+      await sql`
+        insert into public.reasoning_tests (title, description, difficulty, duration_seconds, image_url, sort_order, is_active)
+        values (${title}, ${description}, ${difficulty}, ${duration}, ${imageUrl}, ${sortOrder}, ${isActive})`;
+    }
+  } catch (e) {
+    return { error: "Enregistrement impossible : " + errMessage(e) };
+  }
   revalidatePath("/admin/tests");
   revalidatePath("/", "layout");
   return { success: id ? "Test mis à jour." : `Test « ${title} » créé.` };
 }
 
 export async function deleteTest(fd: FormData) {
-  const { supabase } = await requireAdmin();
-  const { error } = await supabase.from("reasoning_tests").delete().eq("id", text(fd, "id"));
-  if (error) throw new Error(error.message);
+  await requireAdmin();
+  const sql = getSql();
+  await sql`delete from public.reasoning_tests where id = ${text(fd, "id")}::uuid`;
   revalidatePath("/admin/tests");
   revalidatePath("/", "layout");
   redirect("/admin/tests");
 }
 
 export async function saveExercise(_prev: { error?: string; success?: string } | null, fd: FormData) {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
+  const sql = getSql();
   const id = text(fd, "id");
-  const test_id = text(fd, "test_id");
+  const testId = text(fd, "test_id");
   const prompt = text(fd, "prompt");
-  if (!test_id) return { error: "Test introuvable." };
+  if (!testId) return { error: "Test introuvable." };
   if (prompt.length < 5) return { error: "L'énoncé est trop court." };
 
   const parsed = parseOptions(fd);
   if (!parsed.ok) return { error: parsed.error };
 
-  const payload = {
-    test_id,
-    prompt,
-    explanation: text(fd, "explanation") || null,
-    image_url: text(fd, "image_url") || null,
-    points: Math.max(1, int(fd, "points", 10)),
-    sort_order: int(fd, "sort_order"),
-  };
+  const explanation = text(fd, "explanation") || null;
+  const imageUrl = text(fd, "image_url") || null;
+  const points = Math.max(1, int(fd, "points", 10));
+  const sortOrder = int(fd, "sort_order");
 
   let exerciseId = id;
-  if (id) {
-    const { error } = await supabase.from("reasoning_exercises").update(payload).eq("id", id);
-    if (error) return { error: "Enregistrement impossible : " + error.message };
-    const { error: delError } = await supabase.from("reasoning_options").delete().eq("exercise_id", id);
-    if (delError) return { error: "Options non mises à jour : " + delError.message };
-  } else {
-    const { data, error } = await supabase.from("reasoning_exercises").insert(payload).select("id").single();
-    if (error || !data) return { error: "Création impossible : " + (error?.message ?? "") };
-    exerciseId = data.id;
+  try {
+    if (id) {
+      await sql`
+        update public.reasoning_exercises
+        set test_id = ${testId}::uuid, prompt = ${prompt}, explanation = ${explanation},
+            image_url = ${imageUrl}, points = ${points}, sort_order = ${sortOrder}
+        where id = ${id}::uuid`;
+      await sql`delete from public.reasoning_options where exercise_id = ${id}::uuid`;
+    } else {
+      const rows = await sql`
+        insert into public.reasoning_exercises (test_id, prompt, explanation, image_url, points, sort_order)
+        values (${testId}::uuid, ${prompt}, ${explanation}, ${imageUrl}, ${points}, ${sortOrder})
+        returning id`;
+      exerciseId = rows[0].id as string;
+    }
+    for (let i = 0; i < parsed.options.length; i++) {
+      const o = parsed.options[i];
+      await sql`
+        insert into public.reasoning_options (exercise_id, label, is_correct, sort_order)
+        values (${exerciseId}::uuid, ${o.label}, ${o.is_correct}, ${i})`;
+    }
+  } catch (e) {
+    return { error: "Enregistrement impossible : " + errMessage(e) };
   }
 
-  const { error: optError } = await supabase.from("reasoning_options").insert(
-    parsed.options.map((o, i) => ({
-      exercise_id: exerciseId,
-      label: o.label,
-      is_correct: o.is_correct,
-      sort_order: i,
-    })),
-  );
-  if (optError) return { error: "Exercice enregistré, mais options en échec : " + optError.message };
-
-  revalidatePath(`/admin/tests/${test_id}`);
+  revalidatePath(`/admin/tests/${testId}`);
   revalidatePath("/", "layout");
   return { success: id ? "Exercice mis à jour." : "Exercice ajouté." };
 }
 
 export async function deleteExercise(fd: FormData) {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
+  const sql = getSql();
   const testId = text(fd, "test_id");
-  const { error } = await supabase.from("reasoning_exercises").delete().eq("id", text(fd, "id"));
-  if (error) throw new Error(error.message);
+  await sql`delete from public.reasoning_exercises where id = ${text(fd, "id")}::uuid`;
   revalidatePath(`/admin/tests/${testId}`);
   revalidatePath("/", "layout");
 }
 
 // ---------- DÉFIS QUOTIDIENS ----------
 export async function saveChallenge(_prev: { error?: string; success?: string } | null, fd: FormData) {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
+  const sql = getSql();
   const id = text(fd, "id");
   const day = text(fd, "day");
   const title = text(fd, "title");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { error: "Choisissez une date valide." };
   if (title.length < 2) return { error: "Le titre est obligatoire." };
 
-  const payload = {
-    day,
-    title,
-    description: text(fd, "description") || null,
-    level_id: text(fd, "level_id") || null,
-    category_id: text(fd, "category_id") || null,
-    question_count: Math.min(30, Math.max(1, int(fd, "question_count", 5))),
-    points_reward: Math.max(0, int(fd, "points_reward", 30)),
-    is_active: bool(fd, "is_active"),
-  };
-  const { error } = id
-    ? await supabase.from("daily_challenges").update(payload).eq("id", id)
-    : await supabase.from("daily_challenges").insert(payload);
-  if (error) {
-    if (error.code === "23505") return { error: "Un défi existe déjà pour cette date." };
-    return { error: "Enregistrement impossible : " + error.message };
+  const description = text(fd, "description") || null;
+  const levelId = text(fd, "level_id") || null;
+  const categoryId = text(fd, "category_id") || null;
+  const questionCount = Math.min(30, Math.max(1, int(fd, "question_count", 5)));
+  const pointsReward = Math.max(0, int(fd, "points_reward", 30));
+  const isActive = bool(fd, "is_active");
+
+  try {
+    if (id) {
+      await sql`
+        update public.daily_challenges
+        set day = ${day}::date, title = ${title}, description = ${description},
+            level_id = ${levelId}::uuid, category_id = ${categoryId}::uuid,
+            question_count = ${questionCount}, points_reward = ${pointsReward}, is_active = ${isActive}
+        where id = ${id}::uuid`;
+    } else {
+      await sql`
+        insert into public.daily_challenges (day, title, description, level_id, category_id,
+          question_count, points_reward, is_active)
+        values (${day}::date, ${title}, ${description}, ${levelId}::uuid, ${categoryId}::uuid,
+          ${questionCount}, ${pointsReward}, ${isActive})`;
+    }
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") return { error: "Un défi existe déjà pour cette date." };
+    return { error: "Enregistrement impossible : " + errMessage(e) };
   }
   revalidatePath("/admin/defis");
   revalidatePath("/", "layout");
@@ -350,36 +389,40 @@ export async function saveChallenge(_prev: { error?: string; success?: string } 
 }
 
 export async function deleteChallenge(fd: FormData) {
-  const { supabase } = await requireAdmin();
-  const { error } = await supabase.from("daily_challenges").delete().eq("id", text(fd, "id"));
-  if (error) throw new Error(error.message);
+  await requireAdmin();
+  const sql = getSql();
+  await sql`delete from public.daily_challenges where id = ${text(fd, "id")}::uuid`;
   revalidatePath("/admin/defis");
   revalidatePath("/", "layout");
 }
 
 // ---------- UTILISATEURS ----------
 export async function setUserRole(_prev: { error?: string; success?: string } | null, fd: FormData) {
-  const { supabase, userId } = await requireAdmin();
+  const { userId } = await requireAdmin();
+  const sql = getSql();
   const target = text(fd, "user_id");
   const role = text(fd, "role");
   if (role !== "user" && role !== "admin") return { error: "Rôle invalide." };
   if (target === userId && role !== "admin") return { error: "Vous ne pouvez pas retirer votre propre rôle administrateur." };
-  const { error } = await supabase.from("profiles").update({ role }).eq("id", target);
-  if (error) return { error: "Modification impossible : " + error.message };
+  try {
+    await sql`update public.profiles set role = ${role}, updated_at = now() where id = ${target}::uuid`;
+  } catch (e) {
+    return { error: "Modification impossible : " + errMessage(e) };
+  }
   revalidatePath("/admin/utilisateurs");
   return { success: role === "admin" ? "Rôle administrateur accordé." : "Rôle utilisateur rétabli." };
 }
 
 export async function resetUserProgress(fd: FormData) {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
+  const sql = getSql();
   const target = text(fd, "user_id");
   if (!target) throw new Error("Utilisateur introuvable.");
-  await supabase.from("level_progress").delete().eq("user_id", target);
-  await supabase.from("game_attempts").delete().eq("user_id", target);
-  await supabase.from("test_attempts").delete().eq("user_id", target);
-  await supabase.from("daily_completions").delete().eq("user_id", target);
-  const { error } = await supabase.from("profiles").update({ total_points: 0 }).eq("id", target);
-  if (error) throw new Error(error.message);
+  await sql`delete from public.level_progress where user_id = ${target}::uuid`;
+  await sql`delete from public.game_attempts where user_id = ${target}::uuid`;
+  await sql`delete from public.test_attempts where user_id = ${target}::uuid`;
+  await sql`delete from public.daily_completions where user_id = ${target}::uuid`;
+  await sql`update public.profiles set total_points = 0, updated_at = now() where id = ${target}::uuid`;
   revalidatePath("/admin/utilisateurs");
   revalidatePath("/", "layout");
 }
@@ -388,7 +431,8 @@ export async function resetUserProgress(fd: FormData) {
 const CONTENT_KEY_RE = /^[a-z][a-z0-9_]*\.[a-z0-9_]+$/;
 
 export async function saveContent(_prev: { error?: string; success?: string } | null, fd: FormData) {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
+  const sql = getSql();
   const rows: { key: string; value: string }[] = [];
   for (const [key, value] of fd.entries()) {
     if (typeof value !== "string") continue;
@@ -397,21 +441,35 @@ export async function saveContent(_prev: { error?: string; success?: string } | 
   }
   if (rows.length === 0) return { error: "Aucun texte à enregistrer." };
 
-  const { error } = await supabase.from("site_content").upsert(rows, { onConflict: "key" });
-  if (error) return { error: "Enregistrement impossible : " + error.message };
+  try {
+    for (const row of rows) {
+      await sql`
+        insert into public.site_content (key, value, updated_at)
+        values (${row.key}, ${row.value}, now())
+        on conflict (key) do update set value = excluded.value, updated_at = now()`;
+    }
+  } catch (e) {
+    return { error: "Enregistrement impossible : " + errMessage(e) };
+  }
   revalidatePath("/", "layout");
   revalidatePath("/admin/contenu");
   return { success: `${rows.length} texte(s) enregistré(s).` };
 }
 
 export async function saveScoring(_prev: { error?: string; success?: string } | null, fd: FormData) {
-  const { supabase } = await requireAdmin();
+  await requireAdmin();
+  const sql = getSql();
   const ppc = int(fd, "points_per_correct", 10);
   if (ppc < 0 || ppc > 1000) return { error: "Le nombre de points par bonne réponse doit être entre 0 et 1000." };
-  const { error } = await supabase
-    .from("game_settings")
-    .upsert({ key: "scoring", value: { points_per_correct: ppc }, label: "Barème des points", updated_at: new Date().toISOString() }, { onConflict: "key" });
-  if (error) return { error: "Enregistrement impossible : " + error.message };
+  try {
+    const value = JSON.stringify({ points_per_correct: ppc });
+    await sql`
+      insert into public.game_settings (key, value, label, updated_at)
+      values ('scoring', ${value}::jsonb, 'Barème des points', now())
+      on conflict (key) do update set value = excluded.value, updated_at = now()`;
+  } catch (e) {
+    return { error: "Enregistrement impossible : " + errMessage(e) };
+  }
   revalidatePath("/admin/contenu");
   revalidatePath("/", "layout");
   return { success: "Paramètres du jeu enregistrés." };

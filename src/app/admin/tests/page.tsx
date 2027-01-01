@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { TestForm } from "@/components/admin/forms";
 import { ConfirmButton } from "@/components/buttons";
 import { deleteTest } from "@/lib/actions/admin";
@@ -9,22 +9,19 @@ import type { ReasoningTest } from "@/lib/types";
 export const metadata = { title: "Tests de raisonnement" };
 
 export default async function AdminTestsPage() {
-  const supabase = await createClient();
-  const [{ data: testData }, { data: exData }] = await Promise.all([
-    supabase
-      .from("reasoning_tests")
-      .select("id, title, description, difficulty, duration_seconds, image_url, sort_order, is_active")
-      .order("sort_order")
-      .order("created_at"),
-    supabase.from("reasoning_exercises").select("test_id, points"),
+  const sql = getSql();
+  const [testData, exData] = await Promise.all([
+    sql`select id, title, description, difficulty, duration_seconds, image_url, sort_order, is_active from public.reasoning_tests order by sort_order, created_at`,
+    sql`select test_id, points from public.reasoning_exercises`,
   ]);
-  const tests = (testData ?? []) as ReasoningTest[];
+  const tests = testData as unknown as ReasoningTest[];
   const counts = new Map<string, { n: number; points: number }>();
-  for (const e of exData ?? []) {
-    const cur = counts.get(e.test_id) ?? { n: 0, points: 0 };
+  for (const e of exData) {
+    const key = e.test_id as string;
+    const cur = counts.get(key) ?? { n: 0, points: 0 };
     cur.n += 1;
-    cur.points += e.points;
-    counts.set(e.test_id, cur);
+    cur.points += e.points as number;
+    counts.set(key, cur);
   }
 
   return (

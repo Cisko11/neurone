@@ -1,10 +1,11 @@
-// Crée (ou promeut) un compte administrateur avec la clé secrète Supabase.
+// Crée (ou promeut) un compte administrateur dans la base Neon de Neurone.
 // Usage :
 //   npm run create-admin -- --email admin@exemple.fr --password "MotDePasseSolide" --username admin
-// La clé SUPABASE_SECRET_KEY est lue dans .env.local et n'est jamais affichée.
+// La chaîne DATABASE_URL est lue dans .env.local et n'est jamais affichée.
 
 import { readFileSync, existsSync } from "node:fs";
-import { createClient } from "@supabase/supabase-js";
+import { randomBytes, scryptSync } from "node:crypto";
+import pg from "pg";
 
 function loadEnv() {
   for (const file of [".env.local", ".env"]) {
@@ -36,59 +37,42 @@ if (password.length < 8) {
   process.exit(1);
 }
 
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const key = process.env.SUPABASE_SECRET_KEY;
-if (!url || !key) {
-  console.error("NEXT_PUBLIC_SUPABASE_URL et SUPABASE_SECRET_KEY sont requis dans .env.local.");
+const url = process.env.DATABASE_URL;
+if (!url) {
+  console.error("DATABASE_URL est requis dans .env.local.");
   process.exit(1);
 }
-const supabase = createClient(url, key, { auth: { persistSession: false } });
 
-let userId = null;
-const { data: list, error: listError } = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
-if (listError) {
-  console.error("Impossible de lister les utilisateurs :", listError.message);
-  process.exit(1);
+function hashPassword(pw) {
+  const salt = randomBytes(16).toString("hex");
+  const hash = scryptSync(pw, salt, 64).toString("hex");
+  return `scrypt$${salt}$${hash}`;
 }
-const existing = list.users.find((u) => u.email?.toLowerCase() === email.toLowerCase());
 
-if (existing) {
-  userId = existing.id;
-  const { error } = await supabase.auth.admin.updateUserById(userId, {
-    password,
-    email_confirm: true,
-    user_metadata: { ...existing.user_metadata, username: existing.user_metadata?.username || username },
-  });
-  if (error) {
-    console.error("Mise à jour du compte impossible :", error.message);
-    process.exit(1);
+async function main() {
+  const client = new pg.Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
+  await client.connect();
+  const hash = hashPassword(password);
+  const existing = await client.query(`select id, username from public.profiles where lower(email) = lower($1)`, [email]);
+  if (existing.rows.length > 0) {
+    await client.query(`update public.profiles set password_hash = $1, role = 'admin', updated_at = now() where id = $2`, [
+      hash,
+      existing.rows[0].id,
+    ]);
+    console.log(`✓ Compte existant mis à jour : ${email} (pseudo @${existing.rows[0].username}, rôle admin).`);
+  } else {
+    const taken = await client.query(`select id from public.profiles where lower(username) = lower($1)`, [username]);
+    const finalUsername = taken.rows.length > 0 ? `${username}_${Math.random().toString(36).slice(2, 6)}` : username;
+    await client.query(
+      `insert into public.profiles (email, password_hash, username, display_name, role) values ($1, $2, $3, 'Administrateur', 'admin')`,
+      [email, hash, finalUsername],
+    );
+    console.log(`✓ Compte administrateur créé : ${email} (pseudo @${finalUsername}).`);
   }
-  console.log("→ Compte existant mis à jour (mot de passe réinitialisé).");
-} else {
-  const { data, error } = await supabase.auth.admin.createUser({
-    email,
-    password,
-    email_confirm: true,
-    user_metadata: { username, display_name: "Administrateur" },
-  });
-  if (error || !data.user) {
-    console.error("Création du compte impossible :", error?.message);
-    process.exit(1);
-  }
-  userId = data.user.id;
-  console.log("→ Compte créé.");
+  await client.end();
 }
 
-// Le déclencheur crée le profil. On s'assure ensuite que le rôle est « admin ».
-const { data: profile, error: profileError } = await supabase
-  .from("profiles")
-  .update({ role: "admin" })
-  .eq("id", userId)
-  .select("id, username, role")
-  .maybeSingle();
-if (profileError || !profile) {
-  console.error("Rôle admin non appliqué :", profileError?.message || "profil introuvable");
+main().catch((e) => {
+  console.error("Impossible de créer le compte :", e.message);
   process.exit(1);
-}
-
-console.log(`✓ Compte administrateur prêt : ${email} (pseudo @${profile.username}).`);
+});

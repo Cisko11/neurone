@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Clock, Play } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { getContent, getSessionProfile } from "@/lib/data";
 import { Badge, Difficulty, EmptyState, SectionLabel, formatDuration } from "@/components/ui";
 import type { ReasoningTest } from "@/lib/types";
@@ -8,39 +8,32 @@ import type { ReasoningTest } from "@/lib/types";
 export const metadata = { title: "Raisonnement" };
 
 export default async function ReasoningPage() {
-  const supabase = await createClient();
+  const sql = getSql();
   const [content, session] = await Promise.all([getContent(), getSessionProfile()]);
 
-  const { data: tests } = await supabase
-    .from("reasoning_tests")
-    .select("id, title, description, difficulty, duration_seconds, image_url, sort_order, is_active")
-    .eq("is_active", true)
-    .neq("score_mode", "iq")
-    .order("sort_order")
-    .order("created_at");
-  const list = (tests ?? []) as ReasoningTest[];
+  const tests = await sql`
+    select id, title, description, difficulty, duration_seconds, image_url, sort_order, is_active
+    from public.reasoning_tests where is_active and score_mode <> 'iq' order by sort_order, created_at`;
+  const list = tests as unknown as ReasoningTest[];
 
-  const [exerciseCounts, bestMap] = await Promise.all([
-    supabase.from("reasoning_exercises").select("test_id"),
+  const [exerciseCounts, bestRows] = await Promise.all([
+    sql`select test_id from public.reasoning_exercises`,
     session
-      ? supabase
-          .from("test_attempts")
-          .select("test_id, performance_index, created_at")
-          .eq("user_id", session.userId)
-          .order("created_at", { ascending: false })
-      : Promise.resolve({ data: [] as { test_id: string | null; performance_index: number }[] }),
+      ? sql`select test_id, performance_index, created_at from public.test_attempts where user_id = ${session.userId}::uuid order by created_at desc`
+      : Promise.resolve([]),
   ]);
 
   const counts = new Map<string, number>();
-  for (const e of exerciseCounts.data ?? []) counts.set(e.test_id, (counts.get(e.test_id) ?? 0) + 1);
+  for (const e of exerciseCounts) counts.set(e.test_id as string, (counts.get(e.test_id as string) ?? 0) + 1);
 
   const best = new Map<string, { best: number; attempts: number }>();
-  for (const a of bestMap.data ?? []) {
+  for (const a of bestRows) {
     if (!a.test_id) continue;
-    const cur = best.get(a.test_id) ?? { best: 0, attempts: 0 };
+    const key = a.test_id as string;
+    const cur = best.get(key) ?? { best: 0, attempts: 0 };
     cur.best = Math.max(cur.best, Number(a.performance_index));
     cur.attempts += 1;
-    best.set(a.test_id, cur);
+    best.set(key, cur);
   }
 
   return (

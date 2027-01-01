@@ -1,48 +1,8 @@
-// Remplit le contenu de démonstration de Neurone.
-// ATTENTION : efface le contenu existant (questions, niveaux, catégories, tests, défis, textes, paramètres)
-// et la progression liée. Ne pas lancer sur une base contenant des données réelles.
-// Usage : npm run seed
+// Contenu de base de Neurone (accueil, textes, categories, niveaux, questions, tests).
 
-import { readFileSync, existsSync } from "node:fs";
-import { createClient } from "@supabase/supabase-js";
-import { THEMES } from "./themes-data.mjs";
 import { QI_TEST } from "./qi-data.mjs";
 
-function loadEnv() {
-  for (const file of [".env.local", ".env"]) {
-    if (!existsSync(file)) continue;
-    for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
-      const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-      if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
-    }
-  }
-}
-loadEnv();
-
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const key = process.env.SUPABASE_SECRET_KEY;
-if (!url || !key) {
-  console.error("NEXT_PUBLIC_SUPABASE_URL et SUPABASE_SECRET_KEY sont requis dans .env.local.");
-  process.exit(1);
-}
-const supabase = createClient(url, key, { auth: { persistSession: false } });
-
-async function must(promise, label) {
-  const { data, error } = await promise;
-  if (error) {
-    console.error(`✗ ${label}: ${error.message}`);
-    process.exit(1);
-  }
-  return data;
-}
-
-const DAY_MS = 86400000;
-function parisDay(offset = 0) {
-  return new Date(Date.now() + offset * DAY_MS).toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
-}
-
-// ---------- CONTENU ----------
-const CONTENT = [
+export const CONTENT = [
   ["home.eyebrow", "Culture générale · Raisonnement", "Accroche au-dessus du titre"],
   ["home.title", "Affûtez votre esprit, une question à la fois.", "Titre principal"],
   ["home.subtitle", "Neurone mêle culture générale progressive et tests de raisonnement chronométrés. Chaque bonne réponse rapproche du niveau suivant.", "Sous-titre"],
@@ -66,7 +26,7 @@ const CONTENT = [
   ["footer.tagline", "Un terrain d'entraînement pour l'esprit : culture solide, logique claire.", "Texte du pied de page"],
 ];
 
-const CATEGORIES = [
+export const CATEGORIES = [
   { key: "histoire", name: "Histoire", icon: "🏛️", color: "#B8892B", sort: 1, description: "Dates, grands tournants et figures qui ont façonné le monde." },
   { key: "geographie", name: "Géographie", icon: "🌍", color: "#0F6B63", sort: 2, description: "Terres, fleuves, frontières et cultures du globe." },
   { key: "sciences", name: "Sciences", icon: "🔬", color: "#3B5BA5", sort: 3, description: "Physique, chimie, biologie et exploration de l'univers." },
@@ -74,14 +34,14 @@ const CATEGORIES = [
   { key: "societe", name: "Sport & Société", icon: "🏅", color: "#6B4E9B", sort: 5, description: "Institutions, langues et grandes compétitions." },
 ];
 
-const LEVELS = [
+export const LEVELS = [
   { key: "l1", name: "Les fondations", difficulty: 1, count: 10, pass: 70, reward: 50, reward_label: "Premier élan", req: null, sort: 1, description: "Les repères essentiels : capitales, grands auteurs, symboles et notions de base." },
   { key: "l2", name: "Terres et peuples", difficulty: 2, count: 10, pass: 70, reward: 80, reward_label: "Cartographe", req: "l1", sort: 2, description: "Histoire moderne, géographie des continents et découvertes fondatrices." },
   { key: "l3", name: "Sciences et idées", difficulty: 3, count: 10, pass: 75, reward: 120, reward_label: "Esprit scientifique", req: "l2", sort: 3, description: "Physique, biologie, philosophie et histoire des idées." },
   { key: "l4", name: "L'esprit encyclopédique", difficulty: 4, count: 10, pass: 80, reward: 200, reward_label: "Encyclopédiste", req: "l3", sort: 4, description: "Pour ceux qui relient tout : arts, sciences, histoire et langues." },
 ];
 
-const QUESTIONS = [
+export const QUESTIONS = [
   // Niveau 1
   ["l1", "geographie", "Quelle est la capitale de l'Australie ?", ["Canberra", "Sydney", "Melbourne", "Perth"], "Canberra a été choisie en 1908 comme compromis entre Sydney et Melbourne, les deux grandes rivales."],
   ["l1", "geographie", "Combien de continents compte-t-on dans le découpage le plus courant ?", ["7", "5", "6", "8"], "Le découpage usuel retient sept continents : Afrique, Amérique du Nord, Amérique du Sud, Antarctique, Asie, Europe et Océanie."],
@@ -131,7 +91,7 @@ const QUESTIONS = [
   ["l4", "histoire", "Quel roi d'Angleterre a accordé la Grande Charte (Magna Carta) en 1215 ?", ["Jean sans Terre", "Richard Cœur de Lion", "Henri II", "Édouard Ier"], "La Magna Carta est scellée par Jean sans Terre à Runnymede en juin 1215."],
 ];
 
-const TESTS = [
+export const TESTS = [
   {
     title: "Logique et suites",
     description: "Suites numériques, déductions et syllogismes. Quatre minutes, sans calculatrice inutile.",
@@ -165,112 +125,3 @@ const TESTS = [
   },
   QI_TEST,
 ];
-
-async function main() {
-  console.log("→ Nettoyage du contenu existant…");
-  await must(supabase.from("questions").delete().neq("id", "00000000-0000-0000-0000-000000000000"), "delete questions");
-  await must(supabase.from("reasoning_tests").delete().neq("id", "00000000-0000-0000-0000-000000000000"), "delete tests");
-  await must(supabase.from("levels").delete().neq("id", "00000000-0000-0000-0000-000000000000"), "delete levels");
-  await must(supabase.from("categories").delete().neq("id", "00000000-0000-0000-0000-000000000000"), "delete categories");
-  await must(supabase.from("daily_challenges").delete().neq("id", "00000000-0000-0000-0000-000000000000"), "delete challenges");
-
-  console.log("→ Textes et paramètres…");
-  await must(supabase.from("site_content").upsert(CONTENT.map(([key, value, label]) => ({ key, value, label })), { onConflict: "key" }), "upsert content");
-  await must(supabase.from("game_settings").upsert({ key: "scoring", value: { points_per_correct: 10 }, label: "Barème des points" }, { onConflict: "key" }), "upsert scoring");
-
-  console.log("→ Catégories…");
-  const catIds = {};
-  const allCategories = [
-    ...CATEGORIES,
-    ...THEMES.map((t) => ({ key: t.slug, name: t.name, icon: t.icon, color: t.color, sort: t.sort, description: t.description })),
-  ];
-  for (const c of allCategories) {
-    const row = await must(
-      supabase.from("categories").insert({ slug: c.key, name: c.name, description: c.description, icon: c.icon, color: c.color, sort_order: c.sort, is_active: true }).select("id").single(),
-      "insert category " + c.name,
-    );
-    catIds[c.key] = row.id;
-  }
-
-  console.log("→ Niveaux…");
-  const levelIds = {};
-  for (const l of LEVELS) {
-    const row = await must(
-      supabase
-        .from("levels")
-        .insert({
-          name: l.name,
-          description: l.description,
-          difficulty: l.difficulty,
-          question_count: l.count,
-          pass_score: l.pass,
-          points_reward: l.reward,
-          reward_label: l.reward_label,
-          required_level_id: l.req ? levelIds[l.req] : null,
-          sort_order: l.sort,
-          is_active: true,
-        })
-        .select("id")
-        .single(),
-      "insert level " + l.name,
-    );
-    levelIds[l.key] = row.id;
-  }
-
-  console.log("→ Questions…");
-  let qCount = 0;
-  const allQuestions = [
-    ...QUESTIONS,
-    ...THEMES.flatMap((t) => t.questions.map((q) => [q.level, t.slug, q.prompt, q.options, q.explanation])),
-  ];
-  for (const [lvl, cat, prompt, options, explanation] of allQuestions) {
-    const row = await must(
-      supabase.from("questions").insert({ level_id: levelIds[lvl], category_id: catIds[cat], prompt, explanation, difficulty: LEVELS.find((l) => l.key === lvl).difficulty, is_active: true }).select("id").single(),
-      "insert question",
-    );
-    await must(
-      supabase.from("question_options").insert(options.map((label, i) => ({ question_id: row.id, label, is_correct: i === 0, sort_order: i }))),
-      "insert options",
-    );
-    qCount++;
-  }
-
-  console.log("→ Tests de raisonnement…");
-  let exCount = 0;
-  for (const t of TESTS) {
-    const test = await must(
-      supabase.from("reasoning_tests").insert({ title: t.title, description: t.description, difficulty: t.difficulty, duration_seconds: t.duration, sort_order: t.sort, score_mode: t.score_mode ?? "index", is_active: true }).select("id").single(),
-      "insert test",
-    );
-    for (let i = 0; i < t.exercises.length; i++) {
-      const ex = t.exercises[i];
-      const row = await must(
-        supabase.from("reasoning_exercises").insert({ test_id: test.id, prompt: ex.prompt, explanation: ex.explanation, points: 10, sort_order: i + 1 }).select("id").single(),
-        "insert exercise",
-      );
-      await must(
-        supabase.from("reasoning_options").insert(ex.options.map((label, j) => ({ exercise_id: row.id, label, is_correct: j === ex.correct, sort_order: j }))),
-        "insert reasoning options",
-      );
-      exCount++;
-    }
-  }
-
-  console.log("→ Défis quotidiens…");
-  await must(
-    supabase.from("daily_challenges").insert([
-      { day: parisDay(0), title: "Le mélange du jour", description: "Cinq questions tirées parmi tous les niveaux. Un bon échauffement.", question_count: 5, points_reward: 30, is_active: true },
-      { day: parisDay(1), title: "Spécial sciences", description: "Cinq questions actives tous niveaux confondus, avec une préférence pour les sciences et les idées.", category_id: catIds.sciences ?? null, question_count: 5, points_reward: 40, is_active: true },
-    ]),
-    "insert challenges",
-  );
-  // Le second défi est un exemple : on le laisse sans catégorie pour un tirage valide.
-  await must(supabase.from("daily_challenges").update({ category_id: null }).eq("day", parisDay(1)), "normalize challenge");
-
-  console.log(`✓ Terminé : ${LEVELS.length} niveaux, ${allCategories.length} catégories, ${qCount} questions, ${TESTS.length} tests, ${exCount} exercices, 2 défis.`);
-}
-
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});

@@ -3,10 +3,12 @@
 Application web de quiz et d'entraînement intellectuel.
 
 - **Culture générale** : progression par niveaux à débloquer.
+- **Thèmes** : football, animaux, Afrique, Sénégal, histoire, géographie…
 - **Tests de raisonnement** : séries chronométrées avec indice de performance sur 100.
+- **Test de QI** : quinze questions chronométrées, QI estimé et comparaison avec de grandes figures.
 - **Défi quotidien**, **classement**, **profil** et **administration complète** (sans toucher au code).
 
-Tout le contenu (questions, réponses, explications, catégories, niveaux, tests, textes, barème, défis) est stocké dans Supabase et modifiable depuis `/admin`.
+Tout le contenu (questions, réponses, explications, catégories, niveaux, tests, textes, barème, défis) est stocké dans une base PostgreSQL Neon et modifiable depuis `/admin`.
 
 ## Stack
 
@@ -14,18 +16,18 @@ Tout le contenu (questions, réponses, explications, catégories, niveaux, tests
 | --- | --- |
 | Framework | Next.js 16 (App Router, TypeScript, Server Actions) |
 | Style | Tailwind CSS 4 |
-| Base, auth, RLS, logique serveur | Supabase (PostgreSQL, Auth, RPC) |
+| Base de données | Neon (PostgreSQL serverless), accès via `@neondatabase/serverless` |
+| Authentification | Maison : mots de passe hachés (scrypt), sessions en base et cookie `httpOnly` |
 | Icônes | lucide-react |
 
 ## Démarrage local
 
-Prérequis : Node.js 20+ et un projet Supabase (cloud ou CLI local).
+Prérequis : Node.js 20+ et un projet Neon (ou toute base PostgreSQL).
 
 ```bash
 npm install
-cp .env.example .env.local   # puis renseignez vos clés Supabase
-npm run seed                 # contenu de démonstration + textes + barème
-npm run create-admin -- --email vous@exemple.fr --password "MotDePasseSolide" --username admin
+cp .env.example .env.local   # puis renseignez DATABASE_URL
+npm run db:setup             # schéma + contenu complet + comptes de recette
 npm run dev                  # http://localhost:3000
 ```
 
@@ -33,39 +35,25 @@ npm run dev                  # http://localhost:3000
 
 | Variable | Rôle |
 | --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | URL du projet Supabase |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Clé publique (publishable / anon) |
-| `SUPABASE_SECRET_KEY` | Clé secrète, utilisée **uniquement** par les scripts `seed` et `create-admin`. Jamais exposée au navigateur. |
+| `DATABASE_URL` | Chaîne de connexion PostgreSQL du projet Neon. Jamais exposée au navigateur. |
 
 `.env.example` ne contient aucune clé réelle. `.env.local` est ignoré par Git.
 
 ### Base de données
 
-Les migrations sont dans `supabase/migrations/` :
+- `db/schema.sql` : tables, index, vue `leaderboard`, déclencheurs et fonctions serveur (`start_level_quiz`, `start_category_quiz`, `start_reasoning_test`, `start_daily_challenge`, `submit_session`).
+- `npm run db:setup` : applique le schéma puis charge tout le contenu du code (40 questions de base, 94 questions de thèmes, banque de 100 questions, 37 questions de remplacement, 3 tests de raisonnement, 15 questions de QI, 21 textes, barème, 30 défis quotidiens) et crée deux comptes de recette.
 
-1. `0001_schema.sql` : tables, index, vues, déclencheurs, fonctions.
-2. `0002_rls.sql` : politiques RLS, droits par table, fonctions serveur (RPC).
-3. `0003-service-role-grants.sql` : droits du rôle `service_role` pour les scripts.
+Les scripts utilisent `pg` avec `DATABASE_URL`. Pour appliquer seulement le schéma : `psql "$DATABASE_URL" -f db/schema.sql`.
 
-Deux façons de les appliquer :
+## Comptes de recette
 
-- **Supabase CLI** : `npx supabase db push` (projet lié) ou `npx supabase db reset` (instance locale).
-- **Éditeur SQL du tableau de bord** : coller le contenu des trois fichiers, dans l'ordre.
+| Rôle | E-mail | Mot de passe |
+| --- | --- | --- |
+| Administrateur | `admin@neurone.app` | `Neurone-Admin-2026!` |
+| Joueur | `joueur@neurone.app` | `Neurone-Joueur-2026!` |
 
-### Confirmation d'e-mail en local
-
-Par défaut Supabase demande de confirmer l'adresse e-mail à l'inscription. Pour tester localement sans e-mail, désactivez **Authentication → Providers → Email → Confirm email** dans le tableau de bord, ou créez les comptes avec `npm run create-admin` (qui confirme l'adresse automatiquement).
-
-## Comptes créés pour la recette
-
-Deux comptes ont été créés dans le projet Supabase de test :
-
-| Rôle | E-mail |
-| --- | --- |
-| Administrateur | `admin@neurone.app` |
-| Joueur | `joueur@neurone.app` |
-
-Les mots de passe sont dans le fichier local `.env.accounts.local` (ignoré par Git). Changez-les avant tout déploiement public.
+Changez ces mots de passe avant tout déploiement public (`npm run create-admin` pour un autre compte admin).
 
 ## Scripts
 
@@ -74,32 +62,33 @@ Les mots de passe sont dans le fichier local `.env.accounts.local` (ignoré par 
 | `npm run dev` | Serveur de développement |
 | `npm run build` / `npm start` | Build et serveur de production |
 | `npm run lint` | ESLint |
-| `npm run seed` | Réinitialise le contenu de démonstration (**efface** questions, niveaux, catégories, tests, défis, textes et progression liée) |
-| `npm run create-admin -- --email … --password … --username …` | Crée un compte, confirme l'e-mail et lui donne le rôle `admin` (ou réinitialise le mot de passe d'un compte existant) |
+| `npm run db:setup` | Réinitialise le contenu (questions, niveaux, catégories, tests, défis, textes) et la progression liée, puis recrée les comptes de recette. **Efface le contenu et l'historique existants.** |
+| `npm run create-admin -- --email … --password … --username …` | Crée un compte administrateur (ou réinitialise son mot de passe et lui donne le rôle `admin`) |
 
 ## Sécurité
 
-- **Rôles** : `profiles.role` vaut `user` ou `admin`. Un déclencheur interdit à un utilisateur de modifier son propre rôle ou ses points.
-- **RLS activée sur toutes les tables.** Lecture publique du contenu, écriture réservée aux administrateurs (`is_admin()`).
-- **Bonnes réponses invisibles côté client** : les droits par colonne masquent `is_correct`. Les parties passent par les RPC `start_*` et `submit_session`, qui tirent les questions, corrigent et enregistrent le score côté serveur. L'administrateur lit les options via les vues `admin_question_options` et `admin_reasoning_options`.
-- **Accès admin vérifié trois fois** : le proxy (`src/proxy.ts`) filtre la route, le layout `/admin` vérifie le rôle, les actions serveur appellent `requireAdmin()`, et RLS protège la base.
+- **Rôles** : `profiles.role` vaut `user` ou `admin`. Un utilisateur ne peut pas modifier son propre rôle ni ses points (aucune écriture directe sur `profiles` n'est exposée côté client).
+- **Pas d'accès direct à la base depuis le navigateur.** Toutes les requêtes passent par le serveur Next.js (Server Components et Server Actions) avec `DATABASE_URL`.
+- **Bonnes réponses invisibles côté client** : les parties passent par les fonctions SQL `start_*` et `submit_session`, qui tirent les questions sans `is_correct`, corrigent et enregistrent le score côté serveur.
+- **Accès admin vérifié** : le proxy exige une session pour `/admin`, le layout `/admin` vérifie le rôle, et chaque action serveur appelle `requireAdmin()`.
 - **Anti-triche** : une session de jeu (`play_sessions`) est créée au démarrage, expire après 3 h et ne peut être soumise qu'une fois.
+- **Mots de passe** : hachage scrypt avec sel aléatoire ; sessions par jeton aléatoire de 32 octets, cookie `httpOnly`, `sameSite=lax`, `secure` en production, durée 30 jours.
 
 ## Structure
 
 ```
 src/
-  app/                 pages (accueil, culture, raisonnement, défi, jouer, tests, résultats, classement, profil, admin)
+  app/                 pages (accueil, culture, thèmes, raisonnement, QI, défi, jouer, tests, résultats, classement, profil, admin)
   components/          composants UI, moteur de quiz, formulaires admin
   lib/
     actions/           actions serveur (auth, jeu, profil, admin)
-    supabase/          clients navigateur, serveur et proxy
+    db.ts, auth.ts     accès Neon et sessions
     data.ts, types.ts  accès aux contenus et types
-scripts/               seed.mjs, create-admin.mjs
-supabase/migrations/   schéma SQL, RLS et RPC
+scripts/               db-setup.mjs, create-admin.mjs, données de contenu (content-data, themes-data, pack-data, qi-data, replacements-data)
+db/schema.sql          schéma PostgreSQL, fonctions serveur et vue classement
 docs/ADMIN.md          guide d'administration
 ```
 
-## Déploiement (plus tard)
+## Déploiement
 
-Le projet est prêt pour GitHub + Vercel : ajoutez les variables `NEXT_PUBLIC_SUPABASE_URL` et `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` dans Vercel. La clé secrète ne doit pas y être nécessaire (scripts locaux uniquement). Aucun déploiement n'a été effectué dans cette phase.
+GitHub (`Cisko11/neurone`, branche `main`) + Vercel avec déploiement automatique. La variable `DATABASE_URL` doit être définie dans Vercel (Production, Preview, Development). Le projet Neon de production est `neurone` (région `eu-west-2`).

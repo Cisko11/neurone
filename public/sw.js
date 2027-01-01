@@ -1,5 +1,5 @@
 // Service worker de Neurone : coquille hors-ligne et cache des ressources statiques.
-const VERSION = "neurone-v2";
+const VERSION = "neurone-v3";
 const PRECACHE = ["/offline", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {

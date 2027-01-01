@@ -1,5 +1,5 @@
 import { Search, ShieldCheck } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { getSessionProfile } from "@/lib/data";
 import { Form } from "@/components/form";
 import { ConfirmButton } from "@/components/buttons";
@@ -20,33 +20,32 @@ type UserRow = {
 export default async function AdminUsersPage({ searchParams }: PageProps<"/admin/utilisateurs">) {
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim() : "";
-  const supabase = await createClient();
+  const sql = getSql();
   const session = await getSessionProfile();
 
-  let query = supabase
-    .from("profiles")
-    .select("id, username, display_name, role, total_points, created_at")
-    .order("created_at", { ascending: false })
-    .limit(200);
-  if (q) query = query.or(`username.ilike.%${q}%,display_name.ilike.%${q}%`);
-  const { data } = await query;
-  const users = (data ?? []) as UserRow[];
+  const users = (await sql`
+    select id, username, display_name, role, total_points, created_at
+    from public.profiles
+    where (${q === ""} or username ilike ${"%" + q + "%"} or display_name ilike ${"%" + q + "%"})
+    order by created_at desc
+    limit 200`) as unknown as UserRow[];
 
-  const [{ data: progressRows }, { data: gameRows }, { data: testRows }] = await Promise.all([
-    supabase.from("level_progress").select("user_id, passed"),
-    supabase.from("game_attempts").select("user_id"),
-    supabase.from("test_attempts").select("user_id, performance_index"),
+  const [progressRows, gameRows, testRows] = await Promise.all([
+    sql`select user_id, passed from public.level_progress`,
+    sql`select user_id from public.game_attempts`,
+    sql`select user_id, performance_index from public.test_attempts`,
   ]);
 
   const passedMap = new Map<string, number>();
-  for (const p of progressRows ?? []) if (p.passed) passedMap.set(p.user_id, (passedMap.get(p.user_id) ?? 0) + 1);
+  for (const p of progressRows) if (p.passed) passedMap.set(p.user_id as string, (passedMap.get(p.user_id as string) ?? 0) + 1);
   const gamesMap = new Map<string, number>();
-  for (const g of gameRows ?? []) gamesMap.set(g.user_id, (gamesMap.get(g.user_id) ?? 0) + 1);
+  for (const g of gameRows) gamesMap.set(g.user_id as string, (gamesMap.get(g.user_id as string) ?? 0) + 1);
   const bestMap = new Map<string, number>();
   const testCount = new Map<string, number>();
-  for (const t of testRows ?? []) {
-    bestMap.set(t.user_id, Math.max(bestMap.get(t.user_id) ?? 0, Number(t.performance_index)));
-    testCount.set(t.user_id, (testCount.get(t.user_id) ?? 0) + 1);
+  for (const t of testRows) {
+    const key = t.user_id as string;
+    bestMap.set(key, Math.max(bestMap.get(key) ?? 0, Number(t.performance_index)));
+    testCount.set(key, (testCount.get(key) ?? 0) + 1);
   }
 
   const adminCount = users.filter((u) => u.role === "admin").length;

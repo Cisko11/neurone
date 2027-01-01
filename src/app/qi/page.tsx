@@ -1,5 +1,5 @@
 import { Brain, Clock, ListChecks, Play, Sparkles } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { getSessionProfile } from "@/lib/data";
 import { Badge, ButtonLink, EmptyState, SectionLabel } from "@/components/ui";
 import { IQ_FIGURES, compareIq, computeIq, iqBand } from "@/lib/iq";
@@ -7,39 +7,27 @@ import { IQ_FIGURES, compareIq, computeIq, iqBand } from "@/lib/iq";
 export const metadata = { title: "Test de QI" };
 
 export default async function QiPage() {
-  const supabase = await createClient();
-  const [session, { data: test }] = await Promise.all([
+  const sql = getSql();
+  const [session, testRows] = await Promise.all([
     getSessionProfile(),
-    supabase
-      .from("reasoning_tests")
-      .select("id, title, description, duration_seconds")
-      .eq("score_mode", "iq")
-      .eq("is_active", true)
-      .order("sort_order")
-      .limit(1)
-      .maybeSingle(),
+    sql`select id, title, description, duration_seconds from public.reasoning_tests where score_mode = 'iq' and is_active order by sort_order limit 1`,
   ]);
+  const test = (testRows[0] ?? null) as { id: string; title: string; description: string | null; duration_seconds: number } | null;
 
   let questionCount = 0;
   let best: { iq: number; attemptId: string } | null = null;
 
   if (test) {
-    const { count } = await supabase
-      .from("reasoning_exercises")
-      .select("id", { count: "exact", head: true })
-      .eq("test_id", test.id);
-    questionCount = count ?? 0;
+    const countRows = await sql`select count(*)::int as n from public.reasoning_exercises where test_id = ${test.id}::uuid`;
+    questionCount = (countRows[0]?.n as number) ?? 0;
 
     if (session) {
-      const { data: attempts } = await supabase
-        .from("test_attempts")
-        .select("id, performance_index")
-        .eq("user_id", session.userId)
-        .eq("test_id", test.id)
-        .order("performance_index", { ascending: false })
-        .limit(1);
-      const top = attempts?.[0];
-      if (top) best = { iq: computeIq(Number(top.performance_index)), attemptId: top.id };
+      const attempts = await sql`
+        select id, performance_index from public.test_attempts
+        where user_id = ${session.userId}::uuid and test_id = ${test.id}::uuid
+        order by performance_index desc limit 1`;
+      const top = attempts[0];
+      if (top) best = { iq: computeIq(Number(top.performance_index)), attemptId: top.id as string };
     }
   }
 

@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { LevelForm } from "@/components/admin/forms";
 import { ConfirmButton } from "@/components/buttons";
 import { deleteLevel } from "@/lib/actions/admin";
@@ -8,18 +8,14 @@ import type { Level } from "@/lib/types";
 export const metadata = { title: "Niveaux" };
 
 export default async function AdminLevelsPage() {
-  const supabase = await createClient();
-  const [{ data: levelData }, { data: questionData }] = await Promise.all([
-    supabase
-      .from("levels")
-      .select("id, name, description, difficulty, question_count, pass_score, points_reward, reward_label, required_level_id, sort_order, is_active")
-      .order("sort_order")
-      .order("created_at"),
-    supabase.from("questions").select("level_id"),
+  const sql = getSql();
+  const [levelData, questionData] = await Promise.all([
+    sql`select id, name, description, difficulty, question_count, pass_score, points_reward, reward_label, required_level_id, sort_order, is_active from public.levels order by sort_order, created_at`,
+    sql`select level_id from public.questions`,
   ]);
-  const levels = (levelData ?? []) as Level[];
+  const levels = levelData as unknown as Level[];
   const counts = new Map<string, number>();
-  for (const q of questionData ?? []) counts.set(q.level_id, (counts.get(q.level_id) ?? 0) + 1);
+  for (const q of questionData) counts.set(q.level_id as string, (counts.get(q.level_id as string) ?? 0) + 1);
   const levelNames = new Map(levels.map((l) => [l.id, l.name]));
   const baseOptions = levels.map((l) => ({ id: l.id, name: l.name }));
 

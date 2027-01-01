@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { getSessionProfile } from "@/lib/data";
 import { Form } from "@/components/form";
 import { updateProfile } from "@/lib/actions/profile";
@@ -9,36 +9,50 @@ import { Field, Input, SectionLabel, formatDate, formatDateTime } from "@/compon
 export const metadata = { title: "Mon profil" };
 
 export default async function ProfilePage() {
-  const supabase = await createClient();
   const session = await getSessionProfile();
   if (!session) redirect("/connexion?next=/profil");
+  const sql = getSql();
 
-  const levelIds = new Set<string>();
-
-  const [{ data: progress }, { data: attempts }, { data: testAttempts }, levelsRes] = await Promise.all([
-    supabase.from("level_progress").select("level_id, passed, best_score_percent, attempts").eq("user_id", session.userId),
-    supabase
-      .from("game_attempts")
-      .select("id, kind, level_id, category_id, challenge_id, score_points, score_percent, correct_count, total_count, created_at")
-      .eq("user_id", session.userId)
-      .order("created_at", { ascending: false })
-      .limit(10),
-    supabase
-      .from("test_attempts")
-      .select("id, test_id, score_points, max_points, performance_index, correct_count, total_count, created_at")
-      .eq("user_id", session.userId)
-      .order("created_at", { ascending: false })
-      .limit(10),
-    supabase.from("levels").select("id, name"),
+  const [progress, attempts, testAttempts, levelsRows] = await Promise.all([
+    sql`select level_id, passed, best_score_percent, attempts from public.level_progress where user_id = ${session.userId}::uuid`,
+    sql`
+      select id, kind, level_id, category_id, challenge_id, score_points, score_percent, correct_count, total_count, created_at
+      from public.game_attempts where user_id = ${session.userId}::uuid
+      order by created_at desc limit 10`,
+    sql`
+      select id, test_id, score_points, max_points, performance_index, correct_count, total_count, created_at
+      from public.test_attempts where user_id = ${session.userId}::uuid
+      order by created_at desc limit 10`,
+    sql`select id, name from public.levels`,
   ]);
 
   const levelNames = new Map<string, string>();
-  for (const l of levelsRes.data ?? []) levelNames.set(l.id, l.name);
+  for (const l of levelsRows) levelNames.set(l.id as string, l.name as string);
 
-  const passed = (progress ?? []).filter((p) => p.passed);
-  const tests = (testAttempts ?? []) as { id: string; test_id: string | null; score_points: number; max_points: number; performance_index: number; correct_count: number; total_count: number; created_at: string }[];
+  const passed = progress.filter((p) => p.passed);
+  const tests = testAttempts as unknown as {
+    id: string;
+    test_id: string | null;
+    score_points: number;
+    max_points: number;
+    performance_index: number;
+    correct_count: number;
+    total_count: number;
+    created_at: string;
+  }[];
   const bestIndex = tests.reduce((m, t) => Math.max(m, Number(t.performance_index)), 0);
-  const games = (attempts ?? []) as { id: string; kind: string; level_id: string | null; category_id: string | null; challenge_id: string | null; score_points: number; score_percent: number; correct_count: number; total_count: number; created_at: string }[];
+  const games = attempts as unknown as {
+    id: string;
+    kind: string;
+    level_id: string | null;
+    category_id: string | null;
+    challenge_id: string | null;
+    score_points: number;
+    score_percent: number;
+    correct_count: number;
+    total_count: number;
+    created_at: string;
+  }[];
 
   const history = [
     ...games.map((g) => ({
@@ -60,8 +74,6 @@ export default async function ProfilePage() {
   ]
     .sort((a, b) => (a.date < b.date ? 1 : -1))
     .slice(0, 10);
-
-  void levelIds;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16">
@@ -108,7 +120,7 @@ export default async function ProfilePage() {
 
           <h2 className="mt-10 font-display text-2xl">Progression</h2>
           <div className="mt-5 space-y-2.5">
-            {(progress ?? []).length === 0 && (
+            {progress.length === 0 && (
               <p className="text-sm text-ink-soft">
                 Aucun niveau joué.{" "}
                 <Link href="/culture" className="font-semibold text-ink underline decoration-accent underline-offset-4">
@@ -116,11 +128,11 @@ export default async function ProfilePage() {
                 </Link>
               </p>
             )}
-            {(progress ?? []).map((p) => (
-              <div key={p.level_id} className="flex items-center justify-between rounded-lg border border-line bg-surface px-4 py-3 text-sm">
-                <span className="font-medium">{levelNames.get(p.level_id) ?? "Niveau"}</span>
+            {progress.map((p) => (
+              <div key={p.level_id as string} className="flex items-center justify-between rounded-lg border border-line bg-surface px-4 py-3 text-sm">
+                <span className="font-medium">{levelNames.get(p.level_id as string) ?? "Niveau"}</span>
                 <span className="font-mono text-xs text-ink-soft">
-                  {p.best_score_percent}% · {p.attempts} essai(s) · {p.passed ? "réussi" : "en cours"}
+                  {p.best_score_percent as number}% · {p.attempts as number} essai(s) · {p.passed ? "réussi" : "en cours"}
                 </span>
               </div>
             ))}

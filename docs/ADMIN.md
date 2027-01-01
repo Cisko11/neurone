@@ -1,11 +1,11 @@
 # Guide d'administration — Neurone
 
-L'espace d'administration est accessible à l'adresse `/admin`. Il est réservé aux comptes ayant le rôle `admin` (vérifié côté serveur et par RLS).
+L'espace d'administration est accessible à l'adresse `/admin`. Il est réservé aux comptes ayant le rôle `admin` (vérifié côté serveur).
 
 ## Principes
 
 1. **Tout le contenu est en base.** Une question, un niveau ou un texte ajouté dans l'administration est immédiatement visible par les joueurs, sans redéploiement.
-2. **Les joueurs ne reçoivent jamais les bonnes réponses avant validation.** La correction est faite par la base (RPC `submit_session`).
+2. **Les joueurs ne reçoivent jamais les bonnes réponses avant validation.** La correction est faite par la base (fonction `submit_session`).
 3. **Les suppressions sont définitives** et demandent une confirmation.
 
 ## Questions
@@ -80,5 +80,5 @@ Menu **Textes & paramètres**.
 ## Bonnes pratiques
 
 - Préparez les nouvelles questions en **inactif**, vérifiez-les, puis activez-les.
-- Ne lancez `npm run seed` que sur une base de test : ce script efface tout le contenu et la progression.
+- Ne lancez `npm run db:setup` que sur une base de test : ce script efface tout le contenu et la progression.
 - Chaque compte admin est un accès complet : limitez leur nombre.

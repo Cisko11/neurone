@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { getSessionProfile } from "@/lib/data";
 import { EmptyState, SectionLabel } from "@/components/ui";
 import { Trophy } from "lucide-react";
@@ -6,16 +6,23 @@ import { Trophy } from "lucide-react";
 export const metadata = { title: "Classement" };
 
 export default async function LeaderboardPage() {
-  const supabase = await createClient();
+  const sql = getSql();
   const session = await getSessionProfile();
-  const { data: rows } = await supabase
-    .from("leaderboard")
-    .select("user_id, username, display_name, total_points, levels_completed, reasoning_attempts, reasoning_best")
-    .order("total_points", { ascending: false })
-    .order("levels_completed", { ascending: false })
-    .limit(100);
+  const rows = (await sql`
+    select user_id, username, display_name, total_points, levels_completed, reasoning_attempts, reasoning_best
+    from public.leaderboard
+    order by total_points desc, levels_completed desc
+    limit 100`) as {
+    user_id: string;
+    username: string;
+    display_name: string | null;
+    total_points: number;
+    levels_completed: number;
+    reasoning_attempts: number;
+    reasoning_best: number | null;
+  }[];
 
-  const list = rows ?? [];
+  const list = rows;
   const myRank = session ? list.findIndex((r) => r.user_id === session.userId) : -1;
 
   return (

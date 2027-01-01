@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Plus, Search } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { ConfirmButton } from "@/components/buttons";
 import { deleteQuestion, toggleQuestion } from "@/lib/actions/admin";
 import { Badge, ButtonLink, EmptyState, inputClass } from "@/components/ui";
@@ -14,23 +14,21 @@ export default async function AdminQuestionsPage({ searchParams }: PageProps<"/a
   const levelFilter = typeof sp.level === "string" ? sp.level : "";
   const ok = sp.ok === "1";
 
-  const supabase = await createClient();
-  const [{ data: levels }, { data: categories }] = await Promise.all([
-    supabase.from("levels").select("id, name").order("sort_order"),
-    supabase.from("categories").select("id, name"),
+  const sql = getSql();
+  const [levels, categories] = await Promise.all([
+    sql`select id, name from public.levels order by sort_order`,
+    sql`select id, name from public.categories`,
   ]);
-  const levelNames = new Map((levels ?? []).map((l) => [l.id, l.name]));
-  const catNames = new Map((categories ?? []).map((c) => [c.id, c.name]));
+  const levelNames = new Map(levels.map((l) => [l.id as string, l.name as string]));
+  const catNames = new Map(categories.map((c) => [c.id as string, c.name as string]));
 
-  let query = supabase
-    .from("questions")
-    .select("id, level_id, category_id, prompt, explanation, image_url, difficulty, is_active")
-    .order("created_at", { ascending: false })
-    .limit(100);
-  if (q) query = query.ilike("prompt", `%${q}%`);
-  if (levelFilter) query = query.eq("level_id", levelFilter);
-  const { data } = await query;
-  const questions = (data ?? []) as Question[];
+  const questions = await sql`
+    select id, level_id, category_id, prompt, explanation, image_url, difficulty, is_active
+    from public.questions
+    where (${q === ""} or prompt ilike ${"%" + q + "%"})
+      and (${levelFilter === ""} or level_id::text = ${levelFilter})
+    order by created_at desc
+    limit 100` as unknown as Question[];
 
   return (
     <div>
@@ -58,8 +56,8 @@ export default async function AdminQuestionsPage({ searchParams }: PageProps<"/a
         </div>
         <select name="level" defaultValue={levelFilter} className={`${inputClass} w-auto`}>
           <option value="">Tous les niveaux</option>
-          {(levels ?? []).map((l) => (
-            <option key={l.id} value={l.id}>{l.name}</option>
+          {levels.map((l) => (
+            <option key={l.id as string} value={l.id as string}>{l.name as string}</option>
           ))}
         </select>
         <button type="submit" className="rounded-full border border-ink px-4 py-2 text-sm font-semibold hover:bg-ink hover:text-paper transition-colors">

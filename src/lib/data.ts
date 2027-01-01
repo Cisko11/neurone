@@ -1,18 +1,11 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
+import { getSession } from "@/lib/auth";
 import type { Profile } from "@/lib/types";
 
 export async function getSessionProfile(): Promise<{ userId: string; email: string | null; profile: Profile | null } | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("id, username, display_name, avatar_url, role, total_points, created_at")
-    .eq("id", user.id)
-    .maybeSingle();
-  return { userId: user.id, email: user.email ?? null, profile: profile as Profile | null };
+  const session = await getSession();
+  if (!session) return null;
+  return { userId: session.userId, email: session.email || null, profile: session.profile };
 }
 
 const FALLBACK_CONTENT: Record<string, string> = {
@@ -45,21 +38,19 @@ const FALLBACK_CONTENT: Record<string, string> = {
 };
 
 export async function getContent(): Promise<Record<string, string>> {
-  const supabase = await createClient();
-  const { data } = await supabase.from("site_content").select("key, value");
+  const sql = getSql();
+  const rows = (await sql`select key, value from public.site_content`) as { key: string; value: string }[];
   const result: Record<string, string> = { ...FALLBACK_CONTENT };
-  for (const row of data ?? []) {
-    result[row.key] = row.value;
-  }
+  for (const row of rows) result[row.key] = row.value;
   return result;
 }
 
 export type ScoringSettings = { points_per_correct: number };
 
 export async function getScoring(): Promise<ScoringSettings> {
-  const supabase = await createClient();
-  const { data } = await supabase.from("game_settings").select("value").eq("key", "scoring").maybeSingle();
-  const v = (data?.value ?? {}) as Partial<ScoringSettings>;
+  const sql = getSql();
+  const rows = await sql`select value from public.game_settings where key = 'scoring' limit 1`;
+  const v = ((rows[0]?.value ?? {}) as Partial<ScoringSettings>) || {};
   return { points_per_correct: Number(v.points_per_correct ?? 10) || 10 };
 }
 

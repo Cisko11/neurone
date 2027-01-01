@@ -1,4 +1,5 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
+import { getSession } from "@/lib/auth";
 import { readableError } from "@/lib/errors";
 import { QuizRunner } from "@/components/quiz-runner";
 import { ButtonLink, EmptyState } from "@/components/ui";
@@ -8,25 +9,43 @@ export const metadata = { title: "Quiz par thème" };
 
 export default async function PlayThemePage({ params }: PageProps<"/themes/[categoryId]">) {
   const { categoryId } = await params;
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("start_category_quiz", { p_category_id: categoryId });
-
-  if (error || !data) {
+  const session = await getSession();
+  if (!session) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-20 sm:px-6">
-        <EmptyState title="Impossible de lancer ce thème">
-          <p>{readableError(error?.message ?? "")}</p>
+        <EmptyState title="Connectez-vous pour jouer">
+          <p>Ce quiz demande un compte.</p>
           <div className="mt-6 flex justify-center">
-            <ButtonLink href="/themes" variant="secondary" size="sm">
-              Retour aux thèmes
-            </ButtonLink>
+            <ButtonLink href={`/connexion?next=/themes/${categoryId}`} size="sm">Se connecter</ButtonLink>
           </div>
         </EmptyState>
       </div>
     );
   }
 
-  const payload = data as QuizPayload;
+  const sql = getSql();
+  let payload: QuizPayload | null = null;
+  let errorMessage = "";
+  try {
+    const rows = await sql`select public.start_category_quiz(${session.userId}::uuid, ${categoryId}::uuid) as payload`;
+    payload = (rows[0]?.payload ?? null) as QuizPayload | null;
+  } catch (e) {
+    errorMessage = (e as Error).message ?? "";
+  }
+
+  if (!payload) {
+    return (
+      <div className="mx-auto max-w-2xl px-4 py-20 sm:px-6">
+        <EmptyState title="Impossible de lancer ce thème">
+          <p>{readableError(errorMessage)}</p>
+          <div className="mt-6 flex justify-center">
+            <ButtonLink href="/themes" variant="secondary" size="sm">Retour aux thèmes</ButtonLink>
+          </div>
+        </EmptyState>
+      </div>
+    );
+  }
+
   const meta = payload.meta as { name?: string; icon?: string; question_count?: number };
 
   return (

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Check, X, RotateCcw } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { getContent, getSessionProfile, gradeLabel } from "@/lib/data";
 import { Badge, ButtonLink, SectionLabel, formatDuration } from "@/components/ui";
 import type { AttemptDetail } from "@/lib/types";
@@ -18,68 +18,65 @@ const KIND_LABEL: Record<string, string> = {
 
 export default async function ResultsPage({ params }: PageProps<"/resultats/[kind]/[id]">) {
   const { kind, id } = await params;
-  const supabase = await createClient();
+  const sql = getSql();
   const [content, session] = await Promise.all([getContent(), getSessionProfile()]);
   if (!session) notFound();
 
   const isTest = kind === "test";
-  let attempt:
-    | {
-        id: string;
-        score_points: number;
-        max_points?: number;
-        correct_count: number;
-        total_count: number;
-        score_percent?: number;
-        performance_index?: number;
-        duration_seconds: number;
-        details: AttemptDetail[];
-        created_at: string;
-        level_id?: string | null;
-        category_id?: string | null;
-        test_id?: string | null;
-        score_percent_raw?: number;
-      }
-    | null = null;
+  type Attempt = {
+    id: string;
+    score_points: number;
+    max_points?: number;
+    correct_count: number;
+    total_count: number;
+    score_percent?: number;
+    performance_index?: number;
+    duration_seconds: number;
+    details: AttemptDetail[];
+    created_at: string;
+    level_id?: string | null;
+    category_id?: string | null;
+    test_id?: string | null;
+    score_percent_raw?: number;
+  };
+  let attempt: Attempt | null = null;
 
-  if (isTest) {
-    const { data } = await supabase
-      .from("test_attempts")
-      .select("id, test_id, score_points, max_points, correct_count, total_count, performance_index, duration_seconds, details, created_at")
-      .eq("id", id)
-      .eq("user_id", session.userId)
-      .maybeSingle();
-    if (data) attempt = { ...data, details: (data.details ?? []) as AttemptDetail[] };
-  } else {
-    const { data } = await supabase
-      .from("game_attempts")
-      .select("id, kind, level_id, category_id, challenge_id, score_points, correct_count, total_count, score_percent, duration_seconds, details, created_at")
-      .eq("id", id)
-      .eq("user_id", session.userId)
-      .maybeSingle();
-    if (data) attempt = { ...data, details: (data.details ?? []) as AttemptDetail[] };
+  try {
+    if (isTest) {
+      const rows = await sql`
+        select id, test_id, score_points, max_points, correct_count, total_count, performance_index, duration_seconds, details, created_at
+        from public.test_attempts where id = ${id}::uuid and user_id = ${session.userId}::uuid limit 1`;
+      const data = rows[0];
+      if (data) attempt = { ...data, details: (data.details ?? []) as AttemptDetail[] } as Attempt;
+    } else {
+      const rows = await sql`
+        select id, kind, level_id, category_id, challenge_id, score_points, correct_count, total_count, score_percent, duration_seconds, details, created_at
+        from public.game_attempts where id = ${id}::uuid and user_id = ${session.userId}::uuid limit 1`;
+      const data = rows[0];
+      if (data) attempt = { ...data, details: (data.details ?? []) as AttemptDetail[] } as Attempt;
+    }
+  } catch {
+    attempt = null;
   }
   if (!attempt) notFound();
+  const found: Attempt = attempt;
 
-  const details = attempt.details;
+  const details = found.details;
   const optionIds = Array.from(
     new Set(details.flatMap((d) => [d.selected_option_id, d.correct_option_id]).filter(Boolean) as string[]),
   );
   const optionLabels = new Map<string, string>();
   if (optionIds.length > 0) {
-    const table = isTest ? "reasoning_options" : "question_options";
-    const { data: options } = await supabase.from(table).select("id, label").in("id", optionIds);
-    for (const o of options ?? []) optionLabels.set(o.id, o.label);
+    const options = isTest
+      ? await sql`select id, label from public.reasoning_options where id = any(${optionIds}::uuid[])`
+      : await sql`select id, label from public.question_options where id = any(${optionIds}::uuid[])`;
+    for (const o of options) optionLabels.set(o.id as string, o.label as string);
   }
 
   let testScoreMode: string | null = null;
   if (isTest && attempt.test_id) {
-    const { data: testInfo } = await supabase
-      .from("reasoning_tests")
-      .select("score_mode")
-      .eq("id", attempt.test_id)
-      .maybeSingle();
-    testScoreMode = testInfo?.score_mode ?? null;
+    const rows = await sql`select score_mode from public.reasoning_tests where id = ${attempt.test_id}::uuid limit 1`;
+    testScoreMode = (rows[0]?.score_mode as string | undefined) ?? null;
   }
   const isIq = isTest && testScoreMode === "iq";
 

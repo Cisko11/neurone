@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { ChallengeForm } from "@/components/admin/forms";
 import { ConfirmButton } from "@/components/buttons";
 import { deleteChallenge } from "@/lib/actions/admin";
@@ -8,19 +8,21 @@ import type { DailyChallenge } from "@/lib/types";
 export const metadata = { title: "Défis quotidiens" };
 
 export default async function AdminChallengesPage() {
-  const supabase = await createClient();
-  const [{ data: challengeData }, { data: levels }, { data: categories }] = await Promise.all([
-    supabase
-      .from("daily_challenges")
-      .select("id, day, title, description, level_id, category_id, question_count, points_reward, is_active")
-      .order("day", { ascending: false }),
-    supabase.from("levels").select("id, name").order("sort_order"),
-    supabase.from("categories").select("id, name").order("sort_order"),
+  const sql = getSql();
+  const [challengeData, levels, categories] = await Promise.all([
+    sql`select id, day, title, description, level_id, category_id, question_count, points_reward, is_active from public.daily_challenges order by day desc`,
+    sql`select id, name from public.levels order by sort_order`,
+    sql`select id, name from public.categories order by sort_order`,
   ]);
-  const challenges = (challengeData ?? []) as DailyChallenge[];
-  const levelNames = new Map((levels ?? []).map((l) => [l.id, l.name]));
-  const catNames = new Map((categories ?? []).map((c) => [c.id, c.name]));
+  const challenges = (challengeData as unknown as (Omit<DailyChallenge, "day"> & { day: string | Date })[]).map((c) => ({
+    ...c,
+    day: typeof c.day === "string" ? c.day.slice(0, 10) : c.day.toISOString().slice(0, 10),
+  }));
+  const levelNames = new Map(levels.map((l) => [l.id as string, l.name as string]));
+  const catNames = new Map(categories.map((c) => [c.id as string, c.name as string]));
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
+  const levelOptions = levels as unknown as { id: string; name: string }[];
+  const categoryOptions = categories as unknown as { id: string; name: string }[];
 
   return (
     <div>
@@ -34,7 +36,7 @@ export default async function AdminChallengesPage() {
         <section className="rounded-xl border border-ink bg-surface p-6 lg:sticky lg:top-24 lg:self-start">
           <h2 className="font-display text-2xl">Programmer un défi</h2>
           <div className="mt-4">
-            <ChallengeForm levels={levels ?? []} categories={categories ?? []} defaultDay={today} />
+            <ChallengeForm levels={levelOptions} categories={categoryOptions} defaultDay={today} />
           </div>
         </section>
 
@@ -67,7 +69,7 @@ export default async function AdminChallengesPage() {
                       <span className="hidden text-xs font-semibold text-ink-soft group-open:inline">Fermer</span>
                     </summary>
                     <div className="border-t border-line p-4">
-                      <ChallengeForm challenge={c} levels={levels ?? []} categories={categories ?? []} />
+                      <ChallengeForm challenge={c} levels={levelOptions} categories={categoryOptions} />
                       <div className="mt-4 border-t border-line pt-4">
                         <ConfirmButton
                           action={deleteChallenge}

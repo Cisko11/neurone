@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Play } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { getSessionProfile } from "@/lib/data";
 import { EmptyState, SectionLabel } from "@/components/ui";
 import type { Category } from "@/lib/types";
@@ -8,23 +8,18 @@ import type { Category } from "@/lib/types";
 export const metadata = { title: "Quiz par thème" };
 
 export default async function ThemesPage() {
-  const supabase = await createClient();
-  const [session, { data: cats }, { data: questions }] = await Promise.all([
+  const sql = getSql();
+  const [session, cats, questions] = await Promise.all([
     getSessionProfile(),
-    supabase
-      .from("categories")
-      .select("id, slug, name, description, icon, image_url, color, sort_order, is_active")
-      .eq("is_active", true)
-      .order("sort_order")
-      .order("name"),
-    supabase.from("questions").select("category_id").eq("is_active", true),
+    sql`select id, slug, name, description, icon, image_url, color, sort_order, is_active from public.categories where is_active order by sort_order, name`,
+    sql`select category_id from public.questions where is_active`,
   ]);
 
   const counts = new Map<string, number>();
-  for (const q of questions ?? []) {
-    if (q.category_id) counts.set(q.category_id, (counts.get(q.category_id) ?? 0) + 1);
+  for (const q of questions) {
+    if (q.category_id) counts.set(q.category_id as string, (counts.get(q.category_id as string) ?? 0) + 1);
   }
-  const list = ((cats ?? []) as Category[]).filter((c) => (counts.get(c.id) ?? 0) > 0);
+  const list = (cats as unknown as Category[]).filter((c) => (counts.get(c.id) ?? 0) > 0);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">

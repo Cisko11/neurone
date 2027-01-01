@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { ExerciseForm } from "@/components/admin/forms";
 import { ConfirmButton } from "@/components/buttons";
 import { deleteExercise } from "@/lib/actions/admin";
@@ -13,29 +13,27 @@ type AdminOption = { exercise_id: string; label: string; is_correct: boolean; so
 
 export default async function AdminTestExercisesPage({ params }: PageProps<"/admin/tests/[id]">) {
   const { id } = await params;
-  const supabase = await createClient();
-  const [{ data: test }, { data: exData }] = await Promise.all([
-    supabase.from("reasoning_tests").select("id, title, duration_seconds, difficulty, is_active").eq("id", id).maybeSingle(),
-    supabase
-      .from("reasoning_exercises")
-      .select("id, test_id, prompt, explanation, image_url, points, sort_order")
-      .eq("test_id", id)
-      .order("sort_order")
-      .order("created_at"),
+  const sql = getSql();
+  const [testRows, exerciseRows] = await Promise.all([
+    sql`select id, title, duration_seconds, difficulty, is_active from public.reasoning_tests where id = ${id}::uuid limit 1`,
+    sql`select id, test_id, prompt, explanation, image_url, points, sort_order from public.reasoning_exercises where test_id = ${id}::uuid order by sort_order, created_at`,
   ]);
+  const test = testRows[0] as
+    | { id: string; title: string; duration_seconds: number; difficulty: number; is_active: boolean }
+    | undefined;
   if (!test) notFound();
-  const exercises = (exData ?? []) as ReasoningExercise[];
+  const exercises = exerciseRows as unknown as ReasoningExercise[];
 
-  const { data: optData } = exercises.length
-    ? await supabase
-        .from("admin_reasoning_options")
-        .select("exercise_id, label, is_correct, sort_order")
-        .in("exercise_id", exercises.map((e) => e.id))
-        .order("sort_order")
-    : { data: [] as AdminOption[] };
+  const optData = exercises.length
+    ? ((await sql`
+        select exercise_id, label, is_correct, sort_order
+        from public.reasoning_options
+        where exercise_id = any(${exercises.map((e) => e.id)}::uuid[])
+        order by sort_order`) as unknown as AdminOption[])
+    : [];
 
   const optionsByExercise = new Map<string, { label: string; is_correct: boolean }[]>();
-  for (const o of (optData ?? []) as AdminOption[]) {
+  for (const o of optData) {
     const list = optionsByExercise.get(o.exercise_id) ?? [];
     list.push({ label: o.label, is_correct: o.is_correct });
     optionsByExercise.set(o.exercise_id, list);

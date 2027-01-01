@@ -1,32 +1,37 @@
 import Link from "next/link";
 import { CalendarDays, Check } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getSql } from "@/lib/db";
 import { getContent, getSessionProfile } from "@/lib/data";
 import { Badge, ButtonLink, SectionLabel } from "@/components/ui";
 
 export const metadata = { title: "Défi du jour" };
 
 export default async function DailyPage() {
-  const supabase = await createClient();
+  const sql = getSql();
   const [content, session] = await Promise.all([getContent(), getSessionProfile()]);
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
 
-  const { data: challenge } = await supabase
-    .from("daily_challenges")
-    .select("id, day, title, description, level_id, category_id, question_count, points_reward, is_active")
-    .eq("is_active", true)
-    .eq("day", today)
-    .maybeSingle();
+  const challengeRows = await sql`
+    select id, day, title, description, level_id, category_id, question_count, points_reward, is_active
+    from public.daily_challenges where is_active and day = ${today}::date limit 1`;
+  const challenge = (challengeRows[0] ?? null) as {
+    id: string;
+    day: string;
+    title: string;
+    description: string | null;
+    level_id: string | null;
+    category_id: string | null;
+    question_count: number;
+    points_reward: number;
+    is_active: boolean;
+  } | null;
 
   let completion: { best_score_percent: number; points_earned: number } | null = null;
   if (challenge && session) {
-    const { data } = await supabase
-      .from("daily_completions")
-      .select("best_score_percent, points_earned")
-      .eq("user_id", session.userId)
-      .eq("challenge_id", challenge.id)
-      .maybeSingle();
-    completion = data;
+    const rows = await sql`
+      select best_score_percent, points_earned from public.daily_completions
+      where user_id = ${session.userId}::uuid and challenge_id = ${challenge.id}::uuid limit 1`;
+    if (rows[0]) completion = rows[0] as unknown as { best_score_percent: number; points_earned: number };
   }
 
   return (
